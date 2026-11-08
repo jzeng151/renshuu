@@ -1,0 +1,19 @@
+from pathlib import Path
+import pytest
+from app.db import connect, init_db
+from app.ingest.run import (run_ingest, VERIFIED_KANJI, VERIFIED_VOCAB_EXPR,
+                            VERIFIED_TOPO_ORDERED, VERIFIED_COMPONENTS)
+
+SRC = Path(__file__).resolve().parents[2] / "data" / "sources"
+pytestmark = pytest.mark.skipif(
+    not ((SRC / "kanji" / "kanji.json").exists() and (SRC / "vocab" / "n5.csv").exists()),
+    reason="run `make fetch-data` first")
+
+
+def test_full_ingest_matches_verified_counts(tmp_path):
+    conn = connect(tmp_path / "full.db"); init_db(conn)
+    report = run_ingest(conn, SRC)
+    assert report["kanji_by_level"] == VERIFIED_KANJI
+    assert report["vocab_expr_by_level"] == VERIFIED_VOCAB_EXPR
+    assert report["components"] == VERIFIED_COMPONENTS
+    assert report["topo_ordered"] == VERIFIED_TOPO_ORDERED

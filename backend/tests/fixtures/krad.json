@@ -1,0 +1,6 @@
+[
+  {"literal": "一", "components": ["一"]},
+  {"literal": "口", "components": ["口"]},
+  {"literal": "日", "components": ["日"]},
+  {"literal": "唱", "components": ["口", "日"]}
+]
