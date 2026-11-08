@@ -1,0 +1,162 @@
+# renshuu
+
+Personal Japanese tutor with a FastAPI + SQLite backend and Svelte frontend.
+Includes vocabulary placement, FSRS reviews, personalized kanji lessons,
+session planning, a dashboard, and spoken conversations with correction and
+fluency feedback. Speech runs locally through faster-whisper, Ollama, and
+VOICEVOX. Installing dependencies and model weights requires internet access.
+See `PRODUCT.md` for the product brief.
+
+## Native setup (Windows or Linux)
+
+Install [Bun](https://bun.sh/docs/installation) and
+[uv](https://docs.astral.sh/uv/getting-started/installation/). Clone the
+repository, then run these commands from its root in PowerShell or a Linux shell:
+
+```text
+git clone https://github.com/jzeng151/renshuu.git
+cd renshuu
+uv python install 3.12
+uv sync --directory backend --frozen
+bun install --cwd frontend --frozen-lockfile
+```
+
+The backend requires Python 3.12; the system Python version can remain unchanged.
+The locked environment includes timezone data for Windows, FFmpeg through
+`imageio-ffmpeg`, and the CUDA libraries used by speech recognition. An FFmpeg
+executable already on PATH is also supported. NVIDIA GPU recognition requires a
+compatible NVIDIA driver; initialization failures are logged before CPU fallback.
+
+Then build the local database once:
+
+```text
+bun run ingest
+```
+
+This imports the vocabulary and kanji datasets in `data/sources/` into
+`data/app.db` and checks their expected counts. The database holds your learning
+progress and is not tracked by git; back it up to keep progress, and copy it to
+move progress to another machine (ingestion is then not needed). Optionally copy
+`.env.example` to `.env.local` to configure the speech services (see below).
+
+`bash scripts/fetch_data.sh` re-downloads the datasets from their upstream
+sources (requires Bash, curl, unzip, sha256sum, and uv).
+
+## Run
+
+```text
+bun run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). The backend runs on port 8710.
+Ctrl+C stops the development processes started by the launcher. The root commands
+work in PowerShell without GNU Make or Bash. Separate terminals can use
+`bun run dev:backend` and `bun run dev:frontend`.
+
+The launcher reads optional `.env.local` configuration from the repository root.
+Use `OLLAMA_EXECUTABLE` and `VOICEVOX_EXECUTABLE` to let it start installed native
+speech services when they are not already running. Set these to their full
+executable paths; use forward slashes in the file on Windows, for example:
+
+```dotenv
+OLLAMA_EXECUTABLE=C:/path/to/ollama.exe
+VOICEVOX_EXECUTABLE=C:/path/to/voicevox/run.exe
+OLLAMA_MODEL=qwen3:32b
+OLLAMA_URL=http://127.0.0.1:11434
+VOICEVOX_URL=http://127.0.0.1:50021
+ASR_MODEL=large-v3
+```
+
+Install [Ollama](https://ollama.com/download/windows) and
+[VOICEVOX Engine](https://github.com/VOICEVOX/voicevox_engine/releases) if these
+services have not been provisioned. An already-running Ollama or VOICEVOX service
+can be used without the executable settings. Keep the services bound to loopback.
+To download the default conversation model, use `ollama pull qwen3:32b` after
+starting Ollama; for a portable installation, invoke its full executable path.
+Changing `OLLAMA_MODEL` selects a different model already pulled into Ollama.
+The default is a large download and uses substantial GPU memory alongside ASR.
+
+The speech recognition default is **large-v3**, which downloads from Hugging Face
+on first use. Allow extra time for that first multi-gigabyte download. Use
+`ASR_MODEL` only when intentionally selecting another compatible faster-whisper
+model. The initial vocabulary placement helps the conversation engine choose
+appropriate words; an unplaced learner may receive frequent fallback lines.
+
+## Check and test
+
+```text
+bun run doctor
+bun run test
+bun run build
+```
+
+`doctor` reports local prerequisites and speech service readiness. To install
+the browser used by end-to-end tests, then run them:
+
+```text
+cd frontend
+bunx playwright install chromium
+cd ..
+bun run e2e
+```
+
+Browser tests use their own temporary database and ports 8711/5199. Automated
+tests use controlled speech responses; they do not prove model quality or GPU
+inference. For a complete speech check, run the app, allow microphone access,
+complete placement if needed, and send a short Japanese turn in Conversation.
+Confirm that the transcript appears, the tutor responds, and Japanese audio
+plays. Inspect backend output to confirm CUDA recognition or understand a CPU
+fallback.
+
+## Optional Docker setup
+
+Native Windows operation does not require Docker or WSL. The existing Compose
+stack runs a Linux backend and CPU VOICEVOX while connecting to native Ollama.
+It uses host networking to reach loopback services. On Windows it requires Linux
+containers and Docker Desktop **4.34 or later**, with **Settings → Resources →
+Network → Enable host networking** enabled; see
+[Docker's host networking documentation](https://docs.docker.com/engine/network/drivers/host/).
+
+Start native Ollama first. Create `.cache/huggingface` in the repository before
+starting Compose, or set `HF_CACHE_DIR` to an existing writable cache to reuse
+downloaded weights. On Linux, set `RENSHUU_CONTAINER_USER` to your `uid:gid` if
+different from the default `1000:1000`; for example,
+`export RENSHUU_CONTAINER_USER="$(id -u):$(id -g)"`.
+
+```text
+docker compose up -d --build
+bun run dev:frontend
+```
+
+Do not start the native backend and container backend on the same port. Stop
+containers with `docker compose down`. If Docker GPU support is configured,
+apply `docker-compose.gpu.yml` as a second file to give ASR GPU access:
+
+```text
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+```
+
+Compose passes `OLLAMA_MODEL`, `OLLAMA_URL`, `VOICEVOX_URL`, and `ASR_MODEL` to the
+backend. Set them in the shell, in Compose's `.env`, or pass
+`docker compose --env-file .env.local ...`; Compose does not automatically read
+`.env.local`. Keep the default loopback bind addresses. The Bash helper
+`scripts/dev_up.sh` remains available for Linux/Docker development, and the
+Makefile provides convenience aliases on systems with Make installed.
+
+## Data and licenses
+
+The vocabulary, kanji, decomposition, kanji-order, and stroke-order data in
+`data/sources/` come from third-party open datasets: open-anki-jlpt-decks,
+kanji-data (KANJIDIC2), krad-unicode (RADKFILE/KRADFILE), TopoKanji, and KanjiVG.
+They keep their own licenses (MIT, CC BY, and CC BY-SA) and are not covered by
+the license of this project's code. See
+[`data/sources/NOTICE.md`](data/sources/NOTICE.md) for sources, licenses, and
+changes, and [`data/sources/LICENSES/`](data/sources/LICENSES/) for license texts.
+The app's Sources screen shows the same attributions.
+
+The kanji and decomposition data use the KANJIDIC2 and RADKFILE/KRADFILE
+dictionary files. These files are the property of the
+[Electronic Dictionary Research and Development Group](https://www.edrdg.org/),
+and are used in conformance with the Group's
+[licence](https://www.edrdg.org/edrdg/licence.html). Stroke-order data is from
+[KanjiVG](https://kanjivg.tagaini.net), copyright Ulrich Apel, CC BY-SA 3.0.

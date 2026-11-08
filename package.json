@@ -1,0 +1,19 @@
+{
+  "name": "renshuu",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.0",
+  "scripts": {
+    "dev": "bun scripts/dev.mjs",
+    "dev:backend": "uv run --directory backend --frozen uvicorn app.main:app --host 127.0.0.1 --port 8710 --reload",
+    "dev:frontend": "bun run --cwd frontend dev --host localhost",
+    "test": "bun run test:backend",
+    "test:backend": "uv run --directory backend --frozen python ../scripts/test_backend.py",
+    "e2e": "bun run --cwd frontend e2e",
+    "test:e2e": "bun run e2e",
+    "build": "bun run --cwd frontend build",
+    "ingest": "uv run --directory backend --frozen python -m app.ingest.run",
+    "doctor": "uv run --directory backend --frozen python ../scripts/doctor.py",
+    "grader-eval": "uv run --directory backend --frozen python scripts/grader_eval.py"
+  }
+}
