@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Renshuu redesign mock · Field recorder</title>
+  <style>
+    @font-face { font-family: "Renshuu Display"; src: url("./fonts/RenshuuDisplay.woff2") format("woff2"); font-display: swap; }
+    @font-face { font-family: "Renshuu Sans"; src: url("./fonts/RenshuuSans.woff2") format("woff2"); font-display: swap; }
+    @font-face { font-family: "Renshuu Data"; src: url("./fonts/RenshuuData.woff2") format("woff2"); font-display: swap; }
+
+    :root {
+      color-scheme: light;
+      --ground: #d9d2c3;
+      --deck: #f4f0e5;
+      --deck-2: #e9e2d3;
+      --ink: #202521;
+      --muted: #565c55;
+      --faint: #60655e;
+      --line: #a9a797;
+      --line-strong: #72766e;
+      --green: #225746;
+      --green-on: #d8ede4;
+      --red: #b9362b;
+      --amber: #a97417;
+      --signal: #e2b74c;
+      --shadow: 0 16px 45px rgb(36 38 32 / 18%);
+      --display: "Renshuu Display", "Noto Serif CJK JP", serif;
+      --sans: "Renshuu Sans", sans-serif;
+      --data: "Renshuu Data", monospace;
+    }
+
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --ground: #121714;
+      --deck: #1d2420;
+      --deck-2: #252d28;
+      --ink: #eff0e8;
+      --muted: #b9bcb2;
+      --faint: #8d9389;
+      --line: #4d564f;
+      --line-strong: #727c74;
+      --green: #84c6ab;
+      --green-on: #18372d;
+      --red: #ef7568;
+      --amber: #e6b95c;
+      --signal: #efc866;
+      --shadow: 0 20px 60px rgb(0 0 0 / 38%);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { min-width: 320px; background: var(--ground); }
+    body { min-height: 100vh; margin: 0; color: var(--ink); background: var(--ground); font: 16px/1.45 var(--sans); }
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+      outline: 3px solid var(--signal); outline-offset: 3px;
+    }
+    ::selection { color: var(--deck); background: var(--green); }
+    * { scrollbar-color: var(--line-strong) var(--deck-2); scrollbar-width: thin; }
+    h1, h2, h3, p { margin-block-start: 0; }
+    h1, h2, h3 { text-wrap: balance; }
+    h1, h2 { font-family: var(--display); font-weight: 600; }
+    h1 { max-width: 20ch; margin-bottom: 12px; font-size: clamp(2.25rem, 5vw, 4.8rem); letter-spacing: -0.035em; line-height: 0.98; }
+    h2 { margin-bottom: 12px; font-size: clamp(1.45rem, 2vw, 2rem); letter-spacing: -0.02em; line-height: 1.1; }
+    h3 { margin-bottom: 8px; font-size: 1rem; font-weight: 600; }
+    p { max-width: 72ch; margin-bottom: 12px; }
+    ruby rt { color: var(--red); font-family: var(--sans); font-size: 0.48em; }
+    svg { display: block; }
+
+    .prototype-note {
+      position: fixed; right: 14px; bottom: 14px; z-index: 50; padding: 8px 11px;
+      border: 1px solid var(--line-strong); color: var(--muted); background: var(--deck);
+      box-shadow: 0 6px 20px rgb(0 0 0 / 16%); font: 0.68rem/1.2 var(--data); letter-spacing: 0.08em;
+    }
+
+    .shell {
+      display: grid; min-height: 100vh; grid-template-columns: 248px minmax(0, 1fr);
+      background: var(--deck);
+    }
+
+    .rail {
+      position: sticky; top: 0; display: flex; height: 100vh; min-height: 680px; padding: 24px 18px 18px;
+      flex-direction: column; border-right: 1px solid var(--line-strong);
+      background:
+        linear-gradient(90deg, transparent 0 93%, rgb(32 37 33 / 5%) 93% 100%),
+        var(--deck-2);
+    }
+
+    .brand { display: flex; min-height: 76px; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .brand strong { font-family: var(--display); font-size: 1.8rem; letter-spacing: -0.03em; }
+    .brand span { display: block; margin-top: 2px; color: var(--muted); font: 0.66rem var(--data); letter-spacing: 0.16em; text-transform: uppercase; }
+    .record-led { width: 9px; height: 9px; margin-top: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 16%, transparent); }
+
+    .nav { display: grid; margin-top: 12px; gap: 2px; }
+    .nav button {
+      display: grid; min-height: 42px; padding: 0 9px; grid-template-columns: 32px 1fr auto; align-items: center;
+      border: 0; border-top: 1px solid transparent; border-bottom: 1px solid transparent;
+      background: transparent; cursor: pointer; text-align: left;
+    }
+    .nav button:hover { color: var(--green); border-color: var(--line); }
+    .nav button[aria-current="page"] { color: var(--deck); background: var(--green); }
+    .nav-index { color: var(--faint); font: 0.64rem var(--data); }
+    .nav button[aria-current="page"] .nav-index { color: var(--green-on); }
+    .nav-key { color: var(--faint); font: 0.58rem var(--data); }
+    .nav button[aria-current="page"] .nav-key { color: var(--green-on); }
+
+    .rail-status { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); }
+    .rail-status div { display: flex; margin-bottom: 7px; align-items: center; justify-content: space-between; gap: 8px; font: 0.65rem var(--data); }
+    .rail-status span { color: var(--muted); }
+    .status-light { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+
+    .rail-actions { display: grid; margin-top: 14px; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .icon-button, .rail-actions button {
+      min-height: 38px; padding: 7px; border: 1px solid var(--line-strong); background: transparent; cursor: pointer;
+    }
+    .rail-actions button:hover, .icon-button:hover { border-color: var(--green); color: var(--green); }
+
+    .workspace { min-width: 0; }
+    .topbar {
+      position: sticky; top: 0; z-index: 20; display: flex; min-height: 58px; padding: 0 28px;
+      align-items: center; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--deck) 96%, transparent);
+    }
+    .crumb { color: var(--muted); font: 0.7rem var(--data); letter-spacing: 0.1em; text-transform: uppercase; }
+    .top-status { display: flex; align-items: center; gap: 14px; color: var(--muted); font: 0.68rem var(--data); }
+    .top-status b { color: var(--green); font-weight: 500; }
+    .top-status b.warn { color: var(--amber); }
+
+    .screen { display: none; min-height: calc(100vh - 58px); padding: clamp(28px, 4vw, 56px); }
+    .screen.active { display: block; animation: deck-in 90ms steps(2); }
+    @keyframes deck-in { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0); } }
+
+    .transport { position: relative; width: 126px; height: 18px; flex: 0 0 126px; }
+    .transport::before { position: absolute; top: 8px; right: 0; left: 0; height: 1px; background: var(--line-strong); content: ''; }
+    .transport-tick { position: absolute; top: 5px; width: 1px; height: 7px; background: var(--line); }
+    .transport-head {
+      position: absolute; top: 3px; left: calc(var(--position, 0) * 14.5px); width: 7px; height: 11px;
+      background: var(--red); transition: left 240ms steps(4); box-shadow: 0 3px 8px color-mix(in srgb, var(--red) 28%, transparent);
+    }
+    .transport.seeking .transport-head { background: var(--signal); }
+    .topbar-mobile-actions { display: none; gap: 5px; }
+    .topbar-mobile-actions button { min-height: 34px; padding: 5px 8px; border: 1px solid var(--line-strong); background: transparent; }
+
+    .screen-head { display: flex; margin-bottom: 42px; align-items: flex-end; justify-content: space-between; gap: 32px; }
+    .screen-head p { margin: 0; color: var(--muted); }
+    .screen-head .meta { flex: 0 0 auto; text-align: right; }
+    .meta { color: var(--muted); font: 0.69rem var(--data); letter-spacing: 0.04em; }
+
+    .button {
+      display: inline-flex; min-height: 44px; padding: 9px 16px; align-items: center; justify-content: center; gap: 8px;
+      border: 1px solid var(--line-strong); background: transparent; cursor: pointer; font-weight: 600;
+      transition: transform 90ms steps(2), color 90ms linear, background 90ms linear;
+    }
+    .button:hover { border-color: var(--green); color: var(--green); }
+    .button:active { transform: translateY(2px); }
+    .button.primary { border-color: var(--green); color: var(--deck); background: var(--green); }
+    .button.primary:hover { color: var(--deck); background: color-mix(in srgb, var(--green) 86%, var(--ink)); }
+    .button.record { border-color: var(--red); color: var(--deck); background: var(--red); }
+    .button:disabled { cursor: not-allowed; opacity: 0.42; }
+    .button.small { min-height: 34px; padding: 5px 10px; font-size: 0.82rem; }
+
+    .label { color: var(--muted); font: 0.65rem var(--data); letter-spacing: 0.12em; text-transform: uppercase; }
+    .data { font-family: var(--data); font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted); }
+    .good { color: var(--green); }
+    .warn { color: var(--amber); }
+    .error { color: var(--red); }
+
+    .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(290px, 0.72fr); gap: 42px; }
+    .today { position: relative; min-height: 242px; padding: 30px 34px 32px; color: #f6f1e5; background: var(--green); overflow: hidden; }
+    .today::after {
+      position: absolute; right: 28px; bottom: 22px; width: 140px; height: 84px;
+      border: 1px solid rgb(255 255 255 / 22%); border-radius: 50%; content: '';
+      box-shadow: inset 0 0 0 10px rgb(255 255 255 / 4%), inset 0 0 0 28px rgb(255 255 255 / 4%);
+    }
+    .today .label { color: #cce6dc; }
+    .today h1 { max-width: 13ch; margin: 24px 0 16px; font-size: clamp(2.8rem, 5vw, 5rem); }
+    .today p { max-width: 48ch; color: #d5e7df; }
+    .today .button { position: relative; z-index: 2; margin-top: 12px; border-color: #f6f1e5; color: var(--green); background: #f6f1e5; }
+
+    .session-plan { border-top: 1px solid var(--line-strong); }
+    .plan-row { display: grid; min-height: 58px; padding: 10px 0; grid-template-columns: 44px 1fr auto; align-items: center; gap: 14px; border-bottom: 1px solid var(--line); }
+    .plan-row .time { color: var(--green); font: 0.72rem var(--data); }
+    .plan-row strong { font-weight: 600; }
+    .plan-row span:last-child { color: var(--muted); font: 0.68rem var(--data); }
+
+    .service-row { display: grid; margin-top: 28px; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--line-strong); }
+    .service-state { padding: 14px 18px; }
+    .service-state:first-child { padding-left: 0; }
+    .service-state + .service-state { border-left: 1px solid var(--line); }
+    .service-state b { display: block; margin-top: 4px; font: 0.72rem var(--data); }
+    .service-state button { margin-top: 8px; }
+
+    .section { margin-top: 52px; }
+    .section-title { display: flex; margin-bottom: 18px; align-items: end; justify-content: space-between; gap: 24px; }
+    .section-title h2 { margin: 0; }
+    .section-title p { margin: 0; color: var(--muted); }
+
+    .fluency-head { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--line-strong); }
+    .metric { padding: 20px 22px; }
+    .metric:first-child { padding-left: 0; }
+    .metric + .metric { border-left: 1px solid var(--line); }
+    .metric span { display: block; color: var(--muted); font-size: 0.82rem; }
+    .metric strong { display: block; margin: 4px 0 3px; font: clamp(2rem, 4vw, 3.8rem)/1 var(--data); letter-spacing: -0.04em; }
+    .metric small { color: var(--green); font: 0.68rem var(--data); }
+
+    .chart { position: relative; margin-top: 26px; padding: 12px 0 4px; }
+    .chart svg { width: 100%; height: auto; overflow: visible; }
+    .chart .grid { stroke: var(--line); stroke-width: 1; }
+    .chart .line { fill: none; stroke: var(--green); stroke-width: 3; stroke-linecap: square; stroke-linejoin: miter; }
+    .chart .dot { fill: var(--deck); stroke: var(--green); stroke-width: 2; }
+    .chart text { fill: var(--muted); font: 11px var(--data); }
+
+    .knowledge { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
+    .knowledge section { padding-top: 18px; border-top: 1px solid var(--line-strong); }
+    .bar { height: 10px; margin: 9px 0 17px; background: var(--deck-2); }
+    .bar span { display: block; height: 100%; background: var(--green); }
+    .strand { display: flex; height: 14px; margin: 12px 0 22px; }
+    .strand span:nth-child(1) { width: 23%; background: var(--line-strong); }
+    .strand span:nth-child(2) { width: 24%; background: #6d9686; }
+    .strand span:nth-child(3) { width: 27%; background: var(--red); }
+    .strand span:nth-child(4) { width: 26%; background: var(--signal); }
+    .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 20px; font-size: 0.82rem; }
+    .legend div { display: flex; justify-content: space-between; gap: 10px; }
+
+    .session-layout { display: grid; min-height: calc(100vh - 170px); grid-template-columns: 210px minmax(0, 1fr) 248px; border-block: 1px solid var(--line-strong); }
+    .session-nav { padding: 20px 20px 20px 0; border-right: 1px solid var(--line); }
+    .session-nav button { display: grid; width: 100%; min-height: 54px; padding: 8px 0; grid-template-columns: 28px 1fr; border: 0; border-bottom: 1px solid var(--line); background: transparent; cursor: pointer; text-align: left; }
+    .session-nav button.active { color: var(--green); }
+    .session-nav b { font: 0.7rem var(--data); }
+    .session-stage { padding: 28px 34px; }
+    .session-stage h2 { max-width: 20ch; font-size: 2.4rem; }
+    .session-aside { padding: 20px 0 20px 22px; border-left: 1px solid var(--line); }
+    .session-aside ul { padding-left: 18px; }
+    .tape-line { display: flex; height: 38px; margin: 28px 0; align-items: center; gap: 12px; }
+    .reel { width: 38px; height: 38px; border: 1px solid var(--line-strong); border-radius: 50%; box-shadow: inset 0 0 0 8px var(--deck-2); }
+    .tape { position: relative; height: 2px; flex: 1; background: var(--line-strong); }
+    .tape::after { position: absolute; top: -4px; left: 62%; width: 3px; height: 10px; background: var(--red); content: ''; }
+    .passage { padding: 24px 0; border-block: 1px solid var(--line); }
+    .passage p { max-width: 34ch; font-family: var(--display); font-size: clamp(1.45rem, 2.5vw, 2rem); line-height: 1.85; }
+    .coverage-stamp { display: inline-flex; margin-top: 20px; padding: 7px 10px; align-items: center; gap: 8px; border: 1px solid var(--green); color: var(--green); font: 0.68rem var(--data); }
+
+    .review-stage { display: grid; min-height: 620px; grid-template-columns: minmax(220px, 0.7fr) minmax(0, 1.4fr); border-block: 1px solid var(--line-strong); }
+    .review-meta { padding: 28px 30px 28px 0; border-right: 1px solid var(--line); }
+    .review-meta dl { margin: 34px 0 0; }
+    .review-meta div { display: flex; padding: 10px 0; justify-content: space-between; border-bottom: 1px solid var(--line); }
+    .review-meta dt { color: var(--muted); }
+    .review-meta dd { margin: 0; font-family: var(--data); }
+    .review-focus { position: relative; display: grid; padding: 40px; place-items: center; overflow: hidden; }
+    .review-focus::before { position: absolute; width: min(56vw, 540px); aspect-ratio: 1; border: 1px solid var(--line); border-radius: 50%; content: ''; }
+    .review-focus::after { position: absolute; width: min(38vw, 360px); aspect-ratio: 1; border: 1px solid var(--line); border-radius: 50%; content: ''; }
+    .review-card { position: relative; z-index: 2; max-width: 560px; text-align: center; }
+    .review-card .prompt { margin: 10px 0 16px; font-family: var(--display); font-size: clamp(3rem, 8vw, 7rem); letter-spacing: -0.04em; }
+    .review-card .meaning { display: none; font-size: 1.2rem; }
+    .review-card.revealed .meaning { display: block; }
+    .review-actions { display: flex; margin-top: 30px; flex-wrap: wrap; justify-content: center; gap: 7px; }
+
+    .conversation-layout { display: grid; min-height: 650px; grid-template-columns: minmax(0, 1fr) 270px; border-block: 1px solid var(--line-strong); }
+    .conversation-log { padding: 22px 34px 120px 0; }
+    .turn { display: grid; padding: 20px 0; grid-template-columns: 76px 1fr; gap: 18px; border-bottom: 1px solid var(--line); }
+    .speaker { color: var(--muted); font: 0.68rem var(--data); text-transform: uppercase; }
+    .turn p { margin: 0; font-family: var(--display); font-size: 1.65rem; line-height: 1.7; }
+    .turn.learner p { color: var(--green); }
+    .thinking { display: inline-flex; margin-top: 16px; align-items: center; gap: 9px; color: var(--muted); font: 0.72rem var(--data); }
+    .thinking i { width: 7px; height: 7px; border-radius: 50%; background: var(--signal); animation: blink 1.2s steps(2) infinite; }
+    @keyframes blink { 50% { opacity: 0.25; } }
+    .conversation-side { padding: 22px 0 22px 24px; border-left: 1px solid var(--line); }
+    .conversation-side dl div { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .conversation-side dt { color: var(--muted); font-size: 0.75rem; }
+    .conversation-side dd { margin: 3px 0 0; font: 0.9rem var(--data); }
+    .composer { position: sticky; bottom: 0; display: grid; margin: -96px 270px 0 0; padding: 15px 0; grid-template-columns: auto 1fr auto; gap: 8px; border-top: 1px solid var(--line-strong); background: var(--deck); }
+    .composer input { min-width: 0; padding: 10px 12px; border: 1px solid var(--line-strong); color: var(--ink); background: transparent; }
+
+    .kanji-layout { display: grid; grid-template-columns: minmax(340px, 0.9fr) minmax(0, 1.2fr); gap: 46px; }
+    .kanji-glyph { display: grid; min-height: 470px; place-items: center; border: 1px solid var(--line-strong); background: var(--deck-2); }
+    .kanji-glyph svg { width: min(80%, 430px); color: var(--ink); }
+    .kanji-glyph .guide { stroke: var(--line); stroke-width: 1; }
+    .kanji-glyph .stroke { fill: none; stroke: currentColor; stroke-width: 12; stroke-linecap: round; }
+    .kanji-notes { padding-top: 10px; }
+    .kanji-notes .big { margin: 12px 0; font-family: var(--display); font-size: 5rem; line-height: 1; }
+    .unlock-list { margin-top: 32px; border-top: 1px solid var(--line-strong); }
+    .unlock-list div { display: grid; padding: 14px 0; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
+    .pace { margin-top: 32px; }
+    input[type="range"] { width: 100%; accent-color: var(--green); }
+
+    .placement-stage { display: grid; min-height: 600px; place-items: center; border-block: 1px solid var(--line-strong); }
+    .placement-card { width: min(680px, 100%); text-align: center; }
+    .waveform { display: flex; height: 70px; margin: 22px 0 30px; align-items: center; justify-content: center; gap: 4px; }
+    .waveform i { width: 3px; background: var(--green); }
+    .waveform i:nth-child(4n+1) { height: 24px; } .waveform i:nth-child(4n+2) { height: 52px; }
+    .waveform i:nth-child(4n+3) { height: 34px; } .waveform i:nth-child(4n) { height: 66px; }
+    .kana-word { margin: 0 0 24px; font-family: var(--display); font-size: clamp(3rem, 8vw, 6rem); }
+    .placement-actions { display: flex; justify-content: center; gap: 8px; }
+    .meaning-check { display: none; margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); }
+    .meaning-check.visible { display: block; }
+
+    .grammar-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr); gap: 42px; }
+    .grammar-list { border-top: 1px solid var(--line-strong); }
+    .grammar-item { border-bottom: 1px solid var(--line); }
+    .grammar-item summary { display: grid; padding: 17px 0; grid-template-columns: 1fr auto; cursor: pointer; font-family: var(--display); font-size: 1.35rem; }
+    .grammar-item summary span { color: var(--muted); font: 0.7rem var(--data); }
+    .grammar-item[open] { padding-bottom: 18px; }
+    .grammar-item p { color: var(--muted); }
+    .grammar-form { padding: 24px; background: var(--deck-2); }
+    .grammar-form label { display: grid; margin-bottom: 14px; gap: 6px; color: var(--muted); font-size: 0.78rem; }
+    .grammar-form input, .grammar-form textarea, .grammar-form select { min-height: 42px; padding: 8px 10px; border: 1px solid var(--line-strong); color: var(--ink); background: var(--deck); }
+    .grammar-form textarea { min-height: 90px; resize: vertical; }
+
+    .kana-grid { display: grid; grid-template-columns: repeat(5, minmax(70px, 1fr)); border-top: 1px solid var(--line-strong); border-left: 1px solid var(--line-strong); }
+    .kana-cell { position: relative; min-height: 92px; padding: 14px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); cursor: pointer; }
+    .kana-cell input { position: absolute; top: 10px; right: 10px; accent-color: var(--red); }
+    .kana-cell b { display: block; font-family: var(--display); font-size: 1.8rem; }
+    .kana-cell span { color: var(--muted); font: 0.68rem var(--data); }
+    .kana-cell:has(input:checked) { color: var(--red); background: color-mix(in srgb, var(--red) 8%, var(--deck)); }
+
+    .sources { max-width: 900px; border-top: 1px solid var(--line-strong); }
+    .source-row { display: grid; padding: 20px 0; grid-template-columns: minmax(160px, 0.45fr) minmax(0, 1fr) auto; gap: 24px; border-bottom: 1px solid var(--line); }
+    .source-row strong { font-family: var(--display); font-size: 1.05rem; }
+    .source-row p { margin: 0; color: var(--muted); }
+    .source-row span { font: 0.65rem var(--data); }
+
+    .drawer-backdrop { position: fixed; inset: 0; z-index: 39; display: none; background: rgb(0 0 0 / 22%); }
+    .drawer-backdrop.open { display: block; }
+    .settings-drawer {
+      position: fixed; top: 0; right: 0; z-index: 40; width: min(420px, 100%); height: 100vh; padding: 30px;
+      border-left: 1px solid var(--line-strong); background: var(--deck); box-shadow: var(--shadow);
+      transform: translateX(102%); transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .settings-drawer.open { transform: translateX(0); }
+    .drawer-head { display: flex; margin-bottom: 34px; align-items: center; justify-content: space-between; }
+    .drawer-head h2 { margin: 0; }
+    .setting-block { padding: 22px 0; border-top: 1px solid var(--line); }
+    .setting-block label { display: grid; margin-top: 12px; gap: 6px; color: var(--muted); font-size: 0.82rem; }
+    .setting-block select { min-height: 44px; padding: 8px; border: 1px solid var(--line-strong); color: var(--ink); background: var(--deck); }
+
+    @media (max-width: 1000px) {
+      .shell { grid-template-columns: 206px minmax(0, 1fr); }
+      .rail { padding-inline: 12px; }
+      .dashboard-grid, .grammar-layout { grid-template-columns: 1fr; }
+      .session-layout { grid-template-columns: 170px minmax(0, 1fr); }
+      .session-aside { display: none; }
+      .conversation-layout { grid-template-columns: 1fr; }
+      .conversation-side { display: none; }
+      .composer { margin-right: 0; }
+      .kanji-layout { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 720px) {
+      .prototype-note { display: none; }
+      .shell { display: block; padding-bottom: 104px; }
+      .rail { position: fixed; top: auto; right: 0; bottom: 0; left: 0; z-index: 30; display: block; width: auto; height: 104px; min-height: 0; padding: 6px 8px; border-top: 1px solid var(--line-strong); border-right: 0; background: var(--deck-2); }
+      .brand, .rail-status, .rail-actions { display: none; }
+      .nav { display: grid; margin: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; overflow: visible; }
+      .nav button { min-width: 0; min-height: 44px; height: 44px; padding: 2px 3px; grid-template-columns: 1fr; justify-items: center; border: 0; font-size: 0.72rem; }
+      .nav-index, .nav-key { display: none; }
+      .topbar { min-height: 52px; padding-inline: 16px; }
+      .top-status { display: none; }
+      .transport { width: 72px; flex-basis: 72px; }
+      .transport-head { left: calc(var(--position, 0) * 8px); }
+      .topbar-mobile-actions { display: flex; }
+      .screen { min-height: calc(100vh - 156px); padding: 26px 18px; }
+      .screen-head { margin-bottom: 28px; align-items: flex-start; flex-direction: column; gap: 10px; }
+      .screen-head .meta { text-align: left; }
+      .dashboard-grid { gap: 30px; }
+      .today { min-height: 320px; padding: 25px; }
+      .today::after { right: -22px; bottom: 18px; width: 160px; }
+      .fluency-head { grid-template-columns: 1fr; }
+      .metric { padding: 15px 0; }
+      .metric + .metric { border-top: 1px solid var(--line); border-left: 0; }
+      .knowledge { grid-template-columns: 1fr; }
+      .service-row { grid-template-columns: 1fr; }
+      .service-state { padding: 12px 0; }
+      .service-state + .service-state { border-top: 1px solid var(--line); border-left: 0; }
+      .session-layout { display: block; min-height: 0; border-bottom: 0; }
+      .session-nav { display: flex; padding: 10px 0; border-right: 0; overflow-x: auto; }
+      .session-nav button { min-width: 128px; padding: 8px; grid-template-columns: 20px 1fr; border-bottom: 0; border-right: 1px solid var(--line); }
+      .session-stage { padding: 28px 0; }
+      .review-stage { display: block; min-height: 620px; }
+      .review-meta { padding-right: 0; border-right: 0; border-bottom: 1px solid var(--line); }
+      .review-focus { min-height: 400px; padding: 28px 0; }
+      .review-focus::before { width: 330px; }
+      .review-focus::after { width: 220px; }
+      .turn { grid-template-columns: 1fr; gap: 6px; }
+      .turn p { font-size: 1.35rem; }
+      .conversation-log { padding-right: 0; }
+      .composer { grid-template-columns: 1fr 1fr; }
+      .composer input { grid-column: 1 / -1; grid-row: 1; }
+      .kanji-layout { gap: 26px; }
+      .kanji-glyph { min-height: 360px; }
+      .placement-stage { min-height: 560px; }
+      .placement-actions { flex-direction: column; }
+      .kana-grid { grid-template-columns: repeat(3, minmax(76px, 1fr)); }
+      .source-row { grid-template-columns: 1fr; gap: 6px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+    html.capture .screen.active { animation: none; }
+    html.capture .transport-head { transition: none; }
+  </style>
+</head>
+<body>
+  <!--
+    THESIS: Renshuu is a voice practice instrument, not a game or a generic dashboard.
+    OWN-WORLD: Warm recording-deck surfaces, bottle green controls, red record signals, serif Japanese, and mono measurement labels.
+    STORY: See measured speech, run today's four-part practice, and hear exactly what changed.
+    FIRST VIEWPORT: A left track index anchors a green session plate beside the learner's four-part rundown and fluency trace.
+    FORM: Field recorder logbook, grounded direction 4 of 7, seed b4ab5873. Signature motion is a stepped tape-head shuttle between indexed screens; all other controls travel in 90ms two-frame moves.
+    FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+  -->
+  <div class="prototype-note">WORLD 01 · MOCK · ILLUSTRATIVE DATA</div>
+  <div class="shell">
+    <aside class="rail" aria-label="Primary navigation">
+      <div class="brand">
+        <div><strong lang="ja">練習</strong><span>voice practice desk</span></div>
+        <i class="record-led" aria-hidden="true"></i>
+      </div>
+      <nav class="nav">
+        <button data-screen="dashboard" aria-current="page"><span class="nav-index">A1</span><span>Dashboard</span><span class="nav-key">D</span></button>
+        <button data-screen="session"><span class="nav-index">A2</span><span>Session</span><span class="nav-key">S</span></button>
+        <button data-screen="reviews"><span class="nav-index">B1</span><span>Reviews</span><span class="nav-key">R</span></button>
+        <button data-screen="kanji"><span class="nav-index">B2</span><span>Kanji</span><span class="nav-key">K</span></button>
+        <button data-screen="placement"><span class="nav-index">C1</span><span>Placement</span><span class="nav-key">P</span></button>
+        <button data-screen="conversation"><span class="nav-index">C2</span><span>Conversation</span><span class="nav-key">C</span></button>
+        <button data-screen="grammar"><span class="nav-index">D1</span><span>Grammar</span><span class="nav-key">G</span></button>
+        <button data-screen="kana"><span class="nav-index">D2</span><span>Kana</span><span class="nav-key">N</span></button>
+        <button data-screen="sources"><span class="nav-index">E1</span><span>Sources</span><span class="nav-key">A</span></button>
+      </nav>
+      <div class="rail-status" aria-label="Local model status">
+        <div><span>QWEN3 · WARMING</span><i class="status-light" style="background:var(--signal)"></i></div>
+        <div><span>WHISPER · READY</span><i class="status-light"></i></div>
+        <div><span>VOICEVOX · FALLBACK</span><i class="status-light" style="background:var(--red)"></i></div>
+      </div>
+      <div class="rail-actions">
+        <button id="theme" aria-label="Switch color theme">Dark</button>
+        <button id="settings" aria-haspopup="dialog">Settings</button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <span class="crumb" id="crumb">Dashboard / today</span>
+        <div class="transport" id="transport" aria-label="Screen track position"><i class="transport-tick" style="left:0"></i><i class="transport-tick" style="left:14%"></i><i class="transport-tick" style="left:28%"></i><i class="transport-tick" style="left:42%"></i><i class="transport-tick" style="left:56%"></i><i class="transport-tick" style="left:70%"></i><i class="transport-tick" style="left:84%"></i><i class="transport-tick" style="left:100%"></i><b class="transport-head"></b></div>
+        <div class="top-status"><span>ILLUSTRATIVE DATA</span><span>LOCAL ONLY</span><b class="warn">DEGRADED · VOICE</b></div>
+        <div class="topbar-mobile-actions"><button id="theme-mobile" aria-label="Switch color theme">Dark</button><button id="settings-mobile" aria-haspopup="dialog">Settings</button></div>
+      </header>
+
+      <main>
+        <section class="screen active" id="dashboard" aria-labelledby="dashboard-title">
+          <div class="screen-head">
+            <div><h1 id="dashboard-title">Your voice, over time.</h1><p>Four weeks of recorded speech. No points, no streaks.</p></div>
+            <div class="meta">LAST CAPTURE<br />29 AUG · 18:42</div>
+          </div>
+
+          <div class="dashboard-grid">
+            <article class="today">
+              <h1>Today, speak before you study.</h1>
+              <p>Review, input, conversation, and a timed retell. Deliberate study stays capped at ten minutes.</p>
+              <button class="button" data-go="session">Start today's session</button>
+            </article>
+            <div class="session-plan" aria-label="Today's session plan">
+              <div class="plan-row"><span class="time">10'</span><strong>Review + kanji</strong><span>18 due</span></div>
+              <div class="plan-row"><span class="time">10'</span><strong>Known input</strong><span>98.4%</span></div>
+              <div class="plan-row"><span class="time">10'</span><strong>Conversation</strong><span>POLITE</span></div>
+              <div class="plan-row"><span class="time">10'</span><strong>4 / 3 / 2 retell</strong><span>VOICE</span></div>
+            </div>
+          </div>
+
+          <div class="service-row" aria-label="Representative local service states">
+            <div class="service-state"><span class="label">Local model</span><b class="warn">WARMING UP · 17.8 S</b></div>
+            <div class="service-state"><span class="label">Speech recognition</span><b class="good">READY</b></div>
+            <div class="service-state"><span class="label">Voice output</span><b class="error">VOICEVOX OFFLINE · BROWSER VOICE ACTIVE</b><button class="button small">Retry Voicevox</button></div>
+          </div>
+
+          <section class="section" aria-labelledby="fluency-title">
+            <div class="section-title"><div><h2 id="fluency-title">Recorded fluency</h2><p>Rolling four-week trend from conversations and retells.</p></div><span class="meta">8 CAPTURES</span></div>
+            <div class="fluency-head">
+              <div class="metric"><span>Morae per minute</span><strong>184</strong><small>+26 since Aug 01</small></div>
+              <div class="metric"><span>Mid-clause pauses / min</span><strong>2.1</strong><small>−1.1 since Aug 01</small></div>
+              <div class="metric"><span>Self-repairs</span><strong>1</strong><small>−2 since Aug 01</small></div>
+            </div>
+            <div class="chart" role="img" aria-label="Morae per minute rose from 158 to 184 during August">
+              <svg viewBox="0 0 820 240" aria-hidden="true">
+                <path class="grid" d="M44 28H800M44 92H800M44 156H800M44 220H800" />
+                <path class="line" d="M44 186 L151 174 L260 179 L367 142 L475 126 L583 104 L691 78 L800 52" />
+                <g><circle class="dot" cx="44" cy="186" r="5"/><circle class="dot" cx="151" cy="174" r="5"/><circle class="dot" cx="260" cy="179" r="5"/><circle class="dot" cx="367" cy="142" r="5"/><circle class="dot" cx="475" cy="126" r="5"/><circle class="dot" cx="583" cy="104" r="5"/><circle class="dot" cx="691" cy="78" r="5"/><circle class="dot" cx="800" cy="52" r="5"/></g>
+                <text x="44" y="238">01 AUG</text><text x="800" y="238" text-anchor="end">29 AUG</text><text x="6" y="32">190</text><text x="6" y="224">150</text>
+              </svg>
+            </div>
+          </section>
+
+          <section class="section knowledge" aria-label="Learning balance and known language">
+            <section><div class="section-title"><h2>This week's balance</h2><span class="meta">168 MIN</span></div><div class="strand"><span></span><span></span><span></span><span></span></div><div class="legend"><div><span>Review</span><b class="data">38</b></div><div><span>Input</span><b class="data">41</b></div><div><span>Conversation</span><b class="data">46</b></div><div><span>Fluency</span><b class="data">43</b></div></div></section>
+            <section><div class="section-title"><h2>Known language</h2><span class="meta">FSRS · 14D</span></div><p><strong class="data" style="font-size:2rem">1,842</strong> known words</p><div class="bar"><span style="width:76%"></span></div><p><strong class="data">173</strong> kanji · <strong class="data">118</strong> components</p><div class="bar"><span style="width:48%"></span></div></section>
+          </section>
+        </section>
+
+        <section class="screen" id="session" aria-labelledby="session-title">
+          <div class="screen-head"><div><h1 id="session-title">Today's session</h1><p>One guided line from recall to free speech.</p></div><div class="meta">07:18 REMAINING<br />INPUT BLOCK</div></div>
+          <div class="session-layout">
+            <nav class="session-nav" aria-label="Session stages">
+              <button><b>01</b><span>Review<br /><small>complete</small></span></button>
+              <button class="active"><b>02</b><span>Input<br /><small>now</small></span></button>
+              <button><b>03</b><span>Conversation</span></button>
+              <button><b>04</b><span>Fluency</span></button>
+            </nav>
+            <div class="session-stage">
+              <h2 lang="ja">きょうのテーマは、駅で待ち合わせです。</h2>
+              <p class="muted">Listen once, then read it aloud.</p>
+              <div class="tape-line"><i class="reel"></i><span class="tape"></span><i class="reel"></i></div>
+              <div class="passage" lang="ja">
+                <p><ruby>昨日<rt>きのう</rt></ruby>、友だちと新宿駅で待ち合わせをしました。駅はとても混んでいたので、会うまで少し時間がかかりました。</p>
+                <button class="button small">Replay at 0.9×</button>
+                <div class="coverage-stamp"><span class="status-light"></span> INPUT GATE PASSED · 98.4% KNOWN</div>
+              </div>
+              <p class="muted" style="margin-top:22px">Read it aloud once. Furigana appears only above kanji you have not yet learned.</p>
+              <button class="button primary" data-go="conversation">Continue to conversation</button>
+            </div>
+            <aside class="session-aside"><span class="label">Target language</span><ul lang="ja"><li>待ち合わせ</li><li>混んでいる</li><li>時間がかかる</li></ul><span class="label">Session note</span><p class="muted">The partner will reuse these words in a polite station scenario.</p></aside>
+          </div>
+        </section>
+
+        <section class="screen" id="reviews" aria-labelledby="reviews-title">
+          <div class="screen-head"><div><h1 id="reviews-title">Recall, then rate.</h1><p>Recognition and production stay separate.</p></div><div class="meta">12 OF 18<br />PRODUCTION</div></div>
+          <div class="review-stage">
+            <aside class="review-meta"><h2>Say it in Japanese</h2><p class="muted">"to arrange to meet"</p><dl><div><dt>Direction</dt><dd>EN → JA</dd></div><div><dt>Last seen</dt><dd>18 DAYS</dd></div><div><dt>Stability</dt><dd>21.4 D</dd></div><div><dt>Due</dt><dd>TODAY</dd></div></dl></aside>
+            <div class="review-focus"><div class="review-card" id="review-card"><div class="prompt" lang="ja">待ち合わせ</div><p>Answer out loud first.</p><p class="meaning" lang="ja"><ruby>待<rt>ま</rt></ruby>ち<ruby>合<rt>あ</rt></ruby>わせ · machiawase</p><div class="review-actions"><button class="button primary" id="reveal">Reveal answer</button><button class="button rating" hidden>Again</button><button class="button rating" hidden>Hard</button><button class="button rating" hidden>Good</button><button class="button rating" hidden>Easy</button></div></div></div>
+          </div>
+        </section>
+
+        <section class="screen" id="kanji" aria-labelledby="kanji-title">
+          <div class="screen-head"><div><h1 id="kanji-title">Build the written word.</h1><p>Components first, then the kanji they unlock.</p></div><div class="meta">KANJI 4 OF 7<br />TOPO ORDER 0173</div></div>
+          <div class="kanji-layout">
+            <div class="kanji-glyph" aria-label="Stroke order diagram for 待">
+              <svg viewBox="0 0 300 300" role="img" aria-hidden="true"><path class="guide" d="M150 16V284M16 150H284"/><path class="stroke" d="M61 62L32 104M74 84L45 133M57 116L57 250M116 77L240 77M151 35L151 124M100 126L257 126M117 164L240 164M206 126L206 246M161 202L199 203M114 202L138 228"/></svg>
+            </div>
+            <div class="kanji-notes"><div class="big" lang="ja">待</div><h2>wait · await</h2><p><span class="data">9 STROKES</span> · component path: 彳 + 寺</p><button class="button primary">Play stroke order</button><button class="button">Test meaning</button><div class="unlock-list"><div><strong lang="ja">待つ</strong><span>to wait</span></div><div><strong lang="ja">待ち合わせ</strong><span>arrangement to meet</span></div><div><strong lang="ja">期待</strong><span>expectation</span></div></div><div class="pace"><div class="section-title"><h3>Daily pace</h3><span class="data">7 / DAY</span></div><input type="range" min="3" max="15" value="7" aria-label="Daily kanji pace" /><p class="muted">Projected steady-state load: about 34 kanji reviews each day.</p></div></div>
+          </div>
+        </section>
+
+        <section class="screen" id="placement" aria-labelledby="placement-title">
+          <div class="screen-head"><div><h1 id="placement-title">What do you know by ear?</h1><p>Audio and kana only. Kanji never gives the answer away.</p></div><div class="meta">21 OF UP TO 80<br />N4 BAND</div></div>
+          <div class="placement-stage"><div class="placement-card"><p>Listen before you answer.</p><div class="waveform" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="kana-word" lang="ja">たしかめる</div><button class="button">Play again</button><p>Do you know the sound and meaning?</p><div class="placement-actions"><button class="button primary" id="know-word">I know it</button><button class="button">I don't know</button></div><div class="meaning-check" id="meaning-check"><p>Choose the meaning you recognize.</p><div class="placement-actions"><button class="button">to confirm</button><button class="button">to hesitate</button><button class="button">to gather</button></div></div></div></div>
+        </section>
+
+        <section class="screen" id="conversation" aria-labelledby="conversation-title">
+          <div class="screen-head"><div><h1 id="conversation-title">Meet at Shinjuku.</h1><p>Ask where your partner is and agree on a landmark.</p></div><div class="meta">POLITE REGISTER<br />TARGET 2 OF 3</div></div>
+          <div class="conversation-layout">
+            <div class="conversation-log" aria-live="polite">
+              <article class="turn"><span class="speaker">Partner</span><p lang="ja">もしもし。今、新宿駅に着きました。どこにいますか？</p></article>
+              <article class="turn learner"><span class="speaker">You</span><p lang="ja">東口にいます。でも、人が多くてよく見えません。</p></article>
+              <article class="turn"><span class="speaker">Partner</span><p lang="ja">わかりました。赤い看板の近くで待ち合わせましょう。</p></article>
+              <span class="thinking"><i></i> LOCAL MODEL · 17.8 S</span>
+            </div>
+            <aside class="conversation-side"><h3>Coverage gate</h3><dl><div><dt>Known words</dt><dd class="good">97.6% · PASS</dd></div><div><dt>Target words</dt><dd>2 / 3 USED</dd></div><div><dt>Fallbacks</dt><dd>0</dd></div><div><dt>Voice input</dt><dd>READY</dd></div><div><dt>Voice output</dt><dd class="error">BROWSER FALLBACK</dd><button class="button small">Retry Voicevox</button></div></dl><h3>Use if helpful</h3><p lang="ja">待ち合わせ<br />東口<br />看板の近く</p></aside>
+          </div>
+          <div class="composer"><button class="button record" id="talk" aria-pressed="false">Hold to talk</button><input lang="ja" aria-label="Write a reply" placeholder="返事を書く" /><button class="button primary">Send</button></div>
+        </section>
+
+        <section class="screen" id="grammar" aria-labelledby="grammar-title">
+          <div class="screen-head"><div><h1 id="grammar-title">Grammar, in use.</h1><p>The checklist seeds what you know. Conversation corrects it.</p></div><div class="meta">24 GROUPS<br />N5–N4 SEEDED</div></div>
+          <div class="grammar-layout"><div class="grammar-list">
+            <details class="grammar-item" open><summary><span lang="ja">〜ことがある</span><span>N4 · KNOWN</span></summary><p>Used for past experience: "have done something before."</p><p lang="ja">日本へ行ったことがあります。</p></details>
+            <details class="grammar-item"><summary><span lang="ja">〜ようになる</span><span>N4 · LEARNING</span></summary><p>Describes a change in ability or habit over time.</p></details>
+            <details class="grammar-item"><summary><span lang="ja">〜わけではない</span><span>N3 · NEW</span></summary><p>Partially negates a statement: "it is not necessarily the case that..."</p></details>
+            <details class="grammar-item"><summary><span lang="ja">〜てもらう</span><span>N4 · KNOWN</span></summary><p>Receive the favor of someone doing something.</p></details>
+          </div><form class="grammar-form"><h2>Add a point</h2><label>Pattern<input lang="ja" value="〜わけではない" /></label><label>JLPT level<select><option>N3</option><option>N4</option></select></label><label>Explanation<textarea>It is not necessarily the case that…</textarea></label><button class="button primary" type="button">Add grammar point</button></form></div>
+        </section>
+
+        <section class="screen" id="kana" aria-labelledby="kana-title">
+          <div class="screen-head"><div><h1 id="kana-title">Mark the rows that slow you down.</h1><p>Weak rows unlock a short hiragana and katakana drill.</p></div><button class="button primary">Drill 2 weak rows</button></div>
+          <div class="kana-grid" aria-label="Kana row confidence checklist">
+            <label class="kana-cell"><input type="checkbox" /><b lang="ja">あ</b><span>A · ア</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">か</b><span>KA · カ</span></label><label class="kana-cell"><input type="checkbox" checked /><b lang="ja">さ</b><span>SA · サ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">た</b><span>TA · タ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">な</b><span>NA · ナ</span></label>
+            <label class="kana-cell"><input type="checkbox" /><b lang="ja">は</b><span>HA · ハ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">ま</b><span>MA · マ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">や</b><span>YA · ヤ</span></label><label class="kana-cell"><input type="checkbox" checked /><b lang="ja">ら</b><span>RA · ラ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">わ</b><span>WA · ワ</span></label>
+            <label class="kana-cell"><input type="checkbox" /><b lang="ja">が</b><span>GA · ガ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">ざ</b><span>ZA · ザ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">だ</b><span>DA · ダ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">ば</b><span>BA · バ</span></label><label class="kana-cell"><input type="checkbox" /><b lang="ja">ぱ</b><span>PA · パ</span></label>
+          </div>
+        </section>
+
+        <section class="screen" id="sources" aria-labelledby="sources-title">
+          <div class="screen-head"><div><h1 id="sources-title">Sources and licenses.</h1><p>The local data and speech tools behind each session.</p></div><div class="meta">OFFLINE DATA<br />UPDATED 24 JUL</div></div>
+          <div class="sources">
+            <div class="source-row"><strong>JLPT vocabulary</strong><p>open-anki-jlpt-decks, based on lists by Jonathan Waller.</p><span>MIT / CC BY</span></div>
+            <div class="source-row"><strong>Kanji data</strong><p>KANJIDIC2 through davidluzgouveia/kanji-data. EDRDG attribution.</p><span>CC BY-SA 4.0</span></div>
+            <div class="source-row"><strong>Stroke order</strong><p>KanjiVG by Ulrich Apel.</p><span>CC BY-SA 3.0</span></div>
+            <div class="source-row"><strong>Kanji order</strong><p>TopoKanji topological teaching sequence.</p><span>MIT</span></div>
+            <div class="source-row"><strong>Speech recognition</strong><p>Whisper large-v3 weights through faster-whisper.</p><span>APACHE 2.0</span></div>
+            <div class="source-row"><strong>Speech synthesis</strong><p>VOICEVOX engine. Per-voice terms apply.</p><span>VOICEVOX</span></div>
+            <div class="source-row"><strong>Morphology</strong><p>UniDic and fugashi for readings, coverage, and mora counts.</p><span>BSD / MIT</span></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="drawer-backdrop" id="backdrop"></div>
+  <aside class="settings-drawer" id="settings-drawer" role="dialog" aria-modal="true" aria-hidden="true" inert aria-labelledby="settings-title">
+    <div class="drawer-head"><h2 id="settings-title">Settings</h2><button class="icon-button" id="close-settings" aria-label="Close settings">Close</button></div>
+    <section class="setting-block"><span class="label">Audio</span><label>Speed<select><option>0.9× Relaxed</option><option selected>1.0× Normal</option><option>1.1× Quick</option></select></label><label>Speaker<select><option>VOICEVOX · current voice</option></select></label></section>
+    <section class="setting-block"><span class="label">Reading aids</span><label>Furigana<select><option selected>Unknown kanji</option><option>Always</option><option>Off</option></select></label><label>Romaji<select><option selected>Unknown kanji</option><option>Always</option><option>Off</option></select></label></section>
+    <section class="setting-block"><span class="label">Storage</span><p>All practice data stays in the local SQLite file.</p><span class="good data">SAVED AUTOMATICALLY</span></section>
+  </aside>
+
+  <script>
+    const html = document.documentElement
+    const screens = [...document.querySelectorAll('.screen')]
+    const navButtons = [...document.querySelectorAll('[data-screen]')]
+    const crumb = document.querySelector('#crumb')
+    const transport = document.querySelector('#transport')
+    const screenOrder = screens.map((screen) => screen.id)
+
+    function showScreen(id) {
+      const track = screenOrder.indexOf(id)
+      transport.style.setProperty('--position', track)
+      transport.classList.add('seeking')
+      window.setTimeout(() => transport.classList.remove('seeking'), 260)
+      screens.forEach((screen) => screen.classList.toggle('active', screen.id === id))
+      navButtons.forEach((button) => button.setAttribute('aria-current', button.dataset.screen === id ? 'page' : 'false'))
+      crumb.textContent = `${id} / ${id === 'dashboard' ? 'today' : 'working view'}`
+      history.replaceState(null, '', `?screen=${id}`)
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }
+
+    navButtons.forEach((button) => button.addEventListener('click', () => showScreen(button.dataset.screen)))
+    document.querySelectorAll('[data-go]').forEach((button) => button.addEventListener('click', () => showScreen(button.dataset.go)))
+
+    function toggleTheme() {
+      const dark = html.dataset.theme !== 'dark'
+      html.dataset.theme = dark ? 'dark' : 'light'
+      document.querySelector('#theme').textContent = dark ? 'Light' : 'Dark'
+      document.querySelector('#theme-mobile').textContent = dark ? 'Light' : 'Dark'
+    }
+    document.querySelector('#theme').addEventListener('click', toggleTheme)
+    document.querySelector('#theme-mobile').addEventListener('click', toggleTheme)
+
+    const drawer = document.querySelector('#settings-drawer')
+    const backdrop = document.querySelector('#backdrop')
+    let restoreFocus = null
+    function setDrawer(open) {
+      if (open) restoreFocus = document.activeElement
+      drawer.classList.toggle('open', open)
+      backdrop.classList.toggle('open', open)
+      drawer.toggleAttribute('inert', !open)
+      drawer.setAttribute('aria-hidden', String(!open))
+      if (open) document.querySelector('#close-settings').focus()
+      else restoreFocus?.focus()
+    }
+    document.querySelector('#settings').addEventListener('click', () => setDrawer(true))
+    document.querySelector('#settings-mobile').addEventListener('click', () => setDrawer(true))
+    document.querySelector('#close-settings').addEventListener('click', () => setDrawer(false))
+    backdrop.addEventListener('click', () => setDrawer(false))
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') setDrawer(false)
+      if (event.key === 'Tab' && drawer.classList.contains('open')) {
+        const focusable = [...drawer.querySelectorAll('button, select, input, textarea, [tabindex]:not([tabindex="-1"])')]
+        const first = focusable[0], last = focusable.at(-1)
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+      }
+      const keys = { d: 'dashboard', s: 'session', r: 'reviews', k: 'kanji', p: 'placement', c: 'conversation', g: 'grammar', n: 'kana', a: 'sources' }
+      if (!/input|textarea|select/i.test(event.target.tagName) && keys[event.key.toLowerCase()]) showScreen(keys[event.key.toLowerCase()])
+    })
+
+    document.querySelector('#reveal').addEventListener('click', (event) => {
+      document.querySelector('#review-card').classList.add('revealed')
+      event.currentTarget.hidden = true
+      document.querySelectorAll('.rating').forEach((button) => button.hidden = false)
+    })
+    document.querySelector('#know-word').addEventListener('click', () => document.querySelector('#meaning-check').classList.add('visible'))
+    const talk = document.querySelector('#talk')
+    function startTalking() { talk.textContent = 'Recording · release to send'; talk.setAttribute('aria-pressed', 'true') }
+    function stopTalking() { talk.textContent = 'Hold to talk'; talk.setAttribute('aria-pressed', 'false') }
+    talk.addEventListener('pointerdown', startTalking)
+    talk.addEventListener('pointerup', stopTalking)
+    talk.addEventListener('pointercancel', stopTalking)
+    talk.addEventListener('keydown', (event) => {
+      if ((event.key === ' ' || event.key === 'Enter') && talk.getAttribute('aria-pressed') === 'false') { event.preventDefault(); startTalking() }
+    })
+    talk.addEventListener('keyup', (event) => {
+      if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); stopTalking() }
+    })
+
+    const params = new URLSearchParams(location.search)
+    if (params.get('capture') === '1') html.classList.add('capture')
+    if (params.get('theme') === 'dark') {
+      html.dataset.theme = 'dark'
+      document.querySelector('#theme').textContent = 'Light'
+      document.querySelector('#theme-mobile').textContent = 'Light'
+    }
+    const requested = params.get('screen')
+    if (screens.some((screen) => screen.id === requested)) showScreen(requested)
+    console.assert(screens.length === 9 && navButtons.length === 9, 'Every mock screen needs a matching navigation control.')
+  </script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Renshuu world atlas</title>
+  <link rel="stylesheet" href="./gallery.css" />
+</head>
+<body>
+  <a class="skip-link" href="#mock-stage">Skip to the selected mock</a>
+
+  <div class="gallery-shell" id="world-gallery">
+    <header class="atlas-header">
+      <a class="atlas-brand" href="./" aria-label="Renshuu world atlas home">
+        <span class="atlas-mark" aria-hidden="true">練</span>
+        <span>
+          <strong>Renshuu world atlas</strong>
+          <small id="world-count">Loading the catalog...</small>
+        </span>
+      </a>
+
+      <form class="catalog-controls" role="search" onsubmit="return false">
+        <label class="search-field" for="world-search">
+          <span>Find a world</span>
+          <input id="world-search" name="world" type="search" placeholder="Name, material, or form" autocomplete="off" />
+        </label>
+
+        <label class="filter-field" for="tier-filter">
+          <span>Tier</span>
+          <select id="tier-filter" name="tier">
+            <option value="all">All tiers</option>
+            <option value="atmosphere">Atmosphere</option>
+            <option value="interaction">Interaction</option>
+            <option value="graphic">Graphic</option>
+          </select>
+        </label>
+
+        <button class="catalog-toggle" id="catalog-toggle" type="button" aria-controls="catalog-panel" aria-expanded="false">
+          Browse worlds
+        </button>
+      </form>
+    </header>
+
+    <aside class="catalog-panel" id="catalog-panel" aria-label="World catalog">
+      <div class="catalog-heading">
+        <h2>Worlds</h2>
+        <p id="catalog-status" aria-live="polite">Reading the catalog</p>
+        <button class="catalog-close" id="catalog-close" type="button">Close</button>
+      </div>
+      <nav class="world-list" id="world-list" aria-label="Choose a design world">
+        <p class="catalog-loading" role="status">Preparing 254 directions...</p>
+      </nav>
+    </aside>
+
+    <main class="gallery-main" id="gallery-main">
+      <header class="world-heading">
+        <div class="world-copy">
+          <div class="world-meta">
+            <span id="world-position">World</span>
+            <span id="world-tier">Catalog tier</span>
+          </div>
+          <h1 id="world-name">Loading a world</h1>
+          <p class="world-form" id="world-form">The selected form will appear here.</p>
+          <p class="world-spark" id="world-spark">Its design premise will appear here.</p>
+        </div>
+
+        <div class="world-stepper" aria-label="Move through worlds">
+          <button id="prev-world" type="button" aria-label="Previous world">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" /></svg>
+          </button>
+          <button id="next-world" type="button" aria-label="Next world">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <nav class="screen-tabs" id="screen-tabs" aria-label="Renshuu screens" role="tablist">
+        <button id="tab-dashboard" type="button" role="tab" data-screen="dashboard" aria-controls="mock-stage" aria-selected="true">Today</button>
+        <button id="tab-session" type="button" role="tab" data-screen="session" aria-controls="mock-stage" aria-selected="false">Session</button>
+        <button id="tab-reviews" type="button" role="tab" data-screen="reviews" aria-controls="mock-stage" aria-selected="false">Reviews</button>
+        <button id="tab-kanji" type="button" role="tab" data-screen="kanji" aria-controls="mock-stage" aria-selected="false">Kanji</button>
+        <button id="tab-placement" type="button" role="tab" data-screen="placement" aria-controls="mock-stage" aria-selected="false">Placement</button>
+        <button id="tab-conversation" type="button" role="tab" data-screen="conversation" aria-controls="mock-stage" aria-selected="false">Conversation</button>
+        <button id="tab-grammar" type="button" role="tab" data-screen="grammar" aria-controls="mock-stage" aria-selected="false">Grammar</button>
+        <button id="tab-kana" type="button" role="tab" data-screen="kana" aria-controls="mock-stage" aria-selected="false">Kana</button>
+        <button id="tab-sources" type="button" role="tab" data-screen="sources" aria-controls="mock-stage" aria-selected="false">Sources</button>
+      </nav>
+
+      <div class="stage-and-rules">
+        <section class="mock-stage" id="mock-stage" role="tabpanel" aria-labelledby="tab-dashboard" aria-live="polite" tabindex="-1">
+          <div class="stage-loading" role="status">
+            <span aria-hidden="true"></span>
+            Building the first mock...
+          </div>
+        </section>
+
+        <details class="grammar-panel" open>
+          <summary>World rules</summary>
+          <p class="grammar-intro">The mock applies this catalog grammar to Renshuu's product truth.</p>
+          <ol class="world-rules" id="world-rules">
+            <li>Palette and material</li>
+            <li>Type and composition</li>
+            <li>Topology and navigation</li>
+            <li>Controls and state</li>
+            <li>Responsive behavior and motion</li>
+          </ol>
+          <div class="reference-links">
+            <a id="world-board" href="#" target="_blank" rel="noreferrer">Open quality board</a>
+            <a id="world-hero" href="#" target="_blank" rel="noreferrer">Open catalog hero</a>
+          </div>
+          <p class="mock-note">Product capabilities are real. Learner values in these mocks are illustrative.</p>
+        </details>
+      </div>
+    </main>
+  </div>
+
+  <noscript>This explorer needs JavaScript to render its 254 worlds.</noscript>
+  <script type="module" src="./gallery.js"></script>
+</body>
+</html>
