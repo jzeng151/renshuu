@@ -1,0 +1,20 @@
+{
+  "words": [
+    {"w": "えっと", "start": 0.00, "end": 0.40},
+    {"w": "昨日", "start": 1.00, "end": 1.40},
+    {"w": "映画", "start": 1.50, "end": 1.90},
+    {"w": "映画", "start": 2.00, "end": 2.40},
+    {"w": "を", "start": 2.45, "end": 2.55},
+    {"w": "見ました。", "start": 2.60, "end": 3.20},
+    {"w": "とても", "start": 4.20, "end": 4.60},
+    {"w": "面白かった", "start": 5.30, "end": 6.00},
+    {"w": "です。", "start": 6.05, "end": 6.40}
+  ],
+  "expected": {
+    "speaking_time_s": 6.4,
+    "self_repairs": 1,
+    "filled_pauses": 1,
+    "mid_clause_pauses": 2,
+    "pause_details": "0.40->1.00 after filler (mid-clause), 3.20->4.20 after 。 (boundary, not counted), 4.60->5.30 mid-clause"
+  }
+}

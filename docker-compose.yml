@@ -1,0 +1,40 @@
+services:
+  voicevox:
+    image: voicevox/voicevox_engine:cpu-ubuntu20.04-latest
+    ports:
+      - "127.0.0.1:50021:50021"
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    # Linux: host networking reaches native Ollama on 127.0.0.1:11434.
+    # Windows: optional Docker Desktop 4.34+ with Linux containers and
+    # Settings > Resources > Network > Enable host networking enabled.
+    # Uvicorn stays on loopback unless RENSHUU_BIND_HOST explicitly opts into LAN.
+    network_mode: host
+    command: uvicorn app.main:app --host ${RENSHUU_BIND_HOST:-127.0.0.1} --port 8710 --reload
+    # Run as the host user so files written to ./data stay owned by you,
+    # not root (the host-native `make dev` still needs to write them).
+    # Override for a different Linux UID/GID. Docker Desktop bind mounts do
+    # not use the Windows account's numeric identity.
+    user: "${RENSHUU_CONTAINER_USER:-1000:1000}"
+    environment:
+      APP_DB: /data/app.db
+      HF_HOME: /cache/huggingface
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:32b}
+      OLLAMA_URL: ${OLLAMA_URL:-http://127.0.0.1:11434}
+      VOICEVOX_URL: ${VOICEVOX_URL:-http://127.0.0.1:50021}
+      ASR_MODEL: ${ASR_MODEL:-large-v3}
+      ASR_MAX_BYTES: ${ASR_MAX_BYTES:-26214400}
+      ASR_MAX_BODY_BYTES: ${ASR_MAX_BODY_BYTES:-27262976}
+      ASR_MAX_CONCURRENT: ${ASR_MAX_CONCURRENT:-1}
+      TTS_MAX_CACHE_FILES: ${TTS_MAX_CACHE_FILES:-512}
+    volumes:
+      - ./backend/app:/app/app
+      - ./data:/data
+      # Project-relative cache works on Windows and Linux; set HF_CACHE_DIR
+      # to an existing cache to reuse downloaded weights.
+      - ${HF_CACHE_DIR:-./.cache/huggingface}:/cache/huggingface
+    depends_on:
+      - voicevox
+    restart: unless-stopped
