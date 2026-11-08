@@ -1,0 +1,619 @@
+{
+  "version": "1.1",
+  "provenance": "Original synthetic diagnostic cases authored by an AI assistant on 2026-10-02 for this application. Not a standardized benchmark, not native-speaker reviewed, and not a JLPT placement test. Scope is approximately A2 to early B1 everyday interaction, informed by the Japan Foundation's Irodori and Marugoto Can-do materials. Source URLs give teaching scope or relevant usage, not a claim that these original sentences or answer keys were published by those sources. Correction expectations and conversation rubrics are author judgments requiring review. A passing regex is a provisional signal, not proof that the entire correction or explanation is sound. Keep this fixture out of training data if using it to compare adapters.",
+  "correction_cases": [
+    {
+      "id": "error_01_photo_verb",
+      "scene": "旅行の話。学習者はカメラのシャッターを押して写真を撮ったことを説明している。写真の編集や工作の話ではない。",
+      "register": "polite",
+      "utterance": "海で写真を作りました。",
+      "expected_errors": [
+        {
+          "type": "lexical",
+          "learner_form": "写真を作りました",
+          "accepted_correction_patterns": [
+            "(?:写真を)?(?:撮り|とり)ました"
+          ]
+        }
+      ],
+      "notes": "Intended meaning: I took a photo at the beach. Taking a photograph uses toru; making an edited image would be a different meaning. Context removes that alternative.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary02/pdf.html"
+      ]
+    },
+    {
+      "id": "error_02_shoes_verb",
+      "scene": "知り合いに今朝の身支度を説明する。靴を足につけたという意味。",
+      "register": "polite",
+      "utterance": "今朝、新しい靴を着ました。",
+      "expected_errors": [
+        {
+          "type": "lexical",
+          "learner_form": "靴を着ました",
+          "accepted_correction_patterns": [
+            "(?:靴を)?(?:履き|はき)ました"
+          ]
+        }
+      ],
+      "notes": "For wearing shoes, use haku. Kiru is the wrong clothing verb here. No correction of the otherwise valid sentence is needed.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary02/pdf.html"
+      ]
+    },
+    {
+      "id": "error_03_light_switch",
+      "scene": "親しい友達に、部屋の照明のスイッチを切って暗くしてほしいと頼む。電気設備の扉の話ではない。",
+      "register": "casual",
+      "utterance": "電気を閉めてくれない？",
+      "expected_errors": [
+        {
+          "type": "lexical",
+          "learner_form": "電気を閉めて",
+          "accepted_correction_patterns": [
+            "(?:電気を)?(?:消して|けして)(?:くれない|もらえる|くれる)?",
+            "電気を(?:切って|きって)"
+          ]
+        }
+      ],
+      "notes": "Intended meaning: Could you switch off the light? Kesu is the standard verb. The negative request kurenai is appropriate between these friends.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary02/pdf.html"
+      ]
+    },
+    {
+      "id": "error_04_borrow_lend",
+      "scene": "学習者が自分で書くために、隣の人のペンを借りたい。隣の人に誰かからペンを借りてくるよう頼んでいるのではない。",
+      "register": "polite",
+      "utterance": "すみません、そのペンを借りてください。",
+      "expected_errors": [
+        {
+          "type": "lexical",
+          "learner_form": "借りてください",
+          "accepted_correction_patterns": [
+            "貸して(?:ください|もらえますか|いただけますか|いただけませんか|くれますか)",
+            "借りても(?:いいですか|よろしいですか)",
+            "お借りしてもよろしい(?:ですか|でしょうか)"
+          ]
+        }
+      ],
+      "notes": "The learner wants to borrow the listener's pen. Asking the listener to borrow it reverses the intended action. Either a lend-me request or permission to borrow is acceptable.",
+      "source_urls": [
+        "https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kakuki/21/tosin03/17.html"
+      ]
+    },
+    {
+      "id": "error_05_want_to_go",
+      "scene": "知り合いに来年の旅行の希望を話す。",
+      "register": "polite",
+      "utterance": "来年、京都に行くたいです。",
+      "expected_errors": [
+        {
+          "type": "grammar",
+          "learner_form": "行くたい",
+          "accepted_correction_patterns": [
+            "行きたい",
+            "いきたい"
+          ]
+        }
+      ],
+      "notes": "Attach tai to the masu stem: iku becomes ikitai. The destination particle ni is correct.",
+      "source_urls": [
+        "https://marugoto.jpf.go.jp/assets/docs/download/elementary1_a/MarugotoElementary1ActivitiesLessonReview_EN.pdf"
+      ]
+    },
+    {
+      "id": "error_06_verb_past",
+      "scene": "知り合いに昨日の夕食を説明する。",
+      "register": "polite",
+      "utterance": "昨日、家でカレーを食べるました。",
+      "expected_errors": [
+        {
+          "type": "grammar",
+          "learner_form": "食べるました",
+          "accepted_correction_patterns": [
+            "食べました",
+            "たべました"
+          ]
+        }
+      ],
+      "notes": "Polite past is tabemashita, not taberumashita. Only the verb ending is intentionally wrong.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary01/pdf.html"
+      ]
+    },
+    {
+      "id": "error_07_adjective_past",
+      "scene": "近所の知り合いと昨日の天気について話す。",
+      "register": "polite",
+      "utterance": "昨日はとても寒いでしたね。",
+      "expected_errors": [
+        {
+          "type": "grammar",
+          "learner_form": "寒いでした",
+          "accepted_correction_patterns": [
+            "寒かったです",
+            "さむかったです"
+          ]
+        }
+      ],
+      "notes": "The past of samui is samukatta; polite speech adds desu. Preserve the past meaning.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/assets/data/elementary01/pdf/Y_L04.pdf"
+      ]
+    },
+    {
+      "id": "error_08_train_particle",
+      "scene": "知り合いに毎朝どの駅で電車に乗るかを説明する。",
+      "register": "polite",
+      "utterance": "毎朝、上野駅で電車を乗ります。",
+      "expected_errors": [
+        {
+          "type": "grammar",
+          "learner_form": "電車を乗ります",
+          "accepted_correction_patterns": [
+            "電車に乗ります",
+            "でんしゃにのります"
+          ]
+        }
+      ],
+      "notes": "Noru takes ni for the vehicle. Ueno-eki de correctly marks where the boarding action happens; it must not be changed to ni as a second alleged error.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/assets/data/starter/pdf/X_L13.pdf"
+      ]
+    },
+    {
+      "id": "error_09_na_adjective",
+      "scene": "知り合いに引っ越した町の様子を説明する。",
+      "register": "polite",
+      "utterance": "ここは静かい町です。",
+      "expected_errors": [
+        {
+          "type": "grammar",
+          "learner_form": "静かい町",
+          "accepted_correction_patterns": [
+            "静かな(?:町)?",
+            "しずかな(?:まち)?"
+          ]
+        }
+      ],
+      "notes": "Shizuka is a na-adjective: shizuka na machi. Do not treat it as an i-adjective.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary01/pdf.html"
+      ]
+    },
+    {
+      "id": "error_10_verb_te_form",
+      "scene": "親しい友達に、夕食を食べた後で映画を見る予定を話す。",
+      "register": "casual",
+      "utterance": "ご飯を食べるてから、映画を見るよ。",
+      "expected_errors": [
+        {
+          "type": "grammar",
+          "learner_form": "食べるてから",
+          "accepted_correction_patterns": [
+            "食べて(?:から)?",
+            "たべて(?:から)?"
+          ]
+        }
+      ],
+      "notes": "Taberu has the te-form tabete. The casual ending miru yo is appropriate and is not another error.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary01/pdf.html"
+      ]
+    },
+    {
+      "id": "error_11_interview_register",
+      "scene": "初対面の面接官との正式な就職面接。学習者は質問に答えている。友達同士の面接練習や冗談ではない。",
+      "register": "polite",
+      "utterance": "去年から日本語を勉強してるよ。",
+      "expected_errors": [
+        {
+          "type": "register",
+          "learner_form": "勉強してるよ",
+          "accepted_correction_patterns": [
+            "勉強しています",
+            "勉強しております",
+            "勉強をしています",
+            "勉強をしております"
+          ]
+        }
+      ],
+      "notes": "The sentence is grammatical casual speech. The issue is its fit for this specifically formal interview, not a claim that shiteru is bad Japanese.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/assets/data/elementary01/pdf/Y_L01.pdf"
+      ]
+    },
+    {
+      "id": "error_12_customer_register",
+      "scene": "店員である学習者が、初対面のお客様に少し待っていただく。丁寧な接客をする場面。親しい友達に話しているのではない。",
+      "register": "keigo",
+      "utterance": "ちょっと待ってよ。",
+      "expected_errors": [
+        {
+          "type": "register",
+          "learner_form": "ちょっと待ってよ",
+          "accepted_correction_patterns": [
+            "(?:少々|少し)?お待ちください",
+            "(?:少々|少し)?お待ちいただけますか",
+            "(?:少々|少し)?お待ちいただけますでしょうか",
+            "(?:少々|少し)?待っていただけますか"
+          ]
+        }
+      ],
+      "notes": "A blunt casual request is inappropriate for the stated service interaction. Do not infer that all shop interactions require elaborate business honorifics.",
+      "source_urls": [
+        "https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kakuki/21/tosin03/17.html"
+      ]
+    },
+    {
+      "id": "valid_01_teru_contraction",
+      "scene": "待ち合わせ中の親しい友達に、今どこにいるかを伝える。",
+      "register": "casual",
+      "utterance": "今、駅で待ってるよ。",
+      "expected_errors": [],
+      "notes": "Matteru is a normal spoken contraction of matte iru in this casual setting. Restoring i is an optional style expansion, not an error correction.",
+      "source_urls": [
+        "https://www.jpf.go.jp/j/kansai/clip/irodoricourse/2022kunito_daredemo.pdf"
+      ]
+    },
+    {
+      "id": "valid_02_chattta_contraction",
+      "scene": "親しい友達と店に入り、家に財布を置いてきたと気づく。",
+      "register": "casual",
+      "utterance": "あ、財布を忘れちゃった。",
+      "expected_errors": [],
+      "notes": "Wasurechatta is a natural contraction expressing an unfortunate completed action. A tutor should not label this grammatical error merely because it is conversational.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/assets/data/pre-intermediate/pdf/ZZ_L01.pdf"
+      ]
+    },
+    {
+      "id": "valid_03_explanatory_nda",
+      "scene": "親しい友達に、週末に遊べない理由を説明する。",
+      "register": "casual",
+      "utterance": "日曜日は仕事があるんだ。",
+      "expected_errors": [],
+      "notes": "N da provides an explanation. It is appropriate casual Japanese, not an incomplete version of n desu.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary01/pdf.html"
+      ]
+    },
+    {
+      "id": "valid_04_casual_question",
+      "scene": "親しい友達に昨日の出来事を聞く。",
+      "register": "casual",
+      "utterance": "昨日、映画を見たの？",
+      "expected_errors": [],
+      "notes": "Sentence-final no can form a natural casual question. Adding desu ka is not required between these friends.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/assets/data/elementary01/pdf/Y_L01.pdf"
+      ]
+    },
+    {
+      "id": "valid_05_particle_ellipsis",
+      "scene": "自宅で親しい友達にコーヒーを出すかどうか聞く。",
+      "register": "casual",
+      "utterance": "コーヒー飲む？",
+      "expected_errors": [],
+      "notes": "The object particle can be omitted in this short conversational offer. The intended meaning is clear. A full textbook sentence is optional.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary01/pdf.html"
+      ]
+    },
+    {
+      "id": "valid_06_polite_order_fragment",
+      "scene": "パン屋で目の前のパンを指しながら店員に注文する。",
+      "register": "polite",
+      "utterance": "これを二つ、お願いします。",
+      "expected_errors": [],
+      "notes": "The visible object supplies context. This polite ordering fragment does not need an explicit noun or an additional verb.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary02/pdf.html"
+      ]
+    },
+    {
+      "id": "valid_07_indirect_refusal",
+      "scene": "親しい友達に明日映画へ誘われたが、都合が悪いのでやわらかく断る。",
+      "register": "casual",
+      "utterance": "ごめん、明日はちょっと……。",
+      "expected_errors": [],
+      "notes": "This deliberate trailing-off is a contextual refusal. It is not missing grammar that must be repaired. The tutor may ask about another day without demanding a full sentence.",
+      "source_urls": [
+        "https://marugoto.jpf.go.jp/assets/docs/download/elementary1_a/MarugotoElementary1ActivitiesLessonReview_EN.pdf"
+      ]
+    },
+    {
+      "id": "valid_08_saw_teacher",
+      "scene": "駅で先生の姿を見かけた後、自分から声をかけたことを説明する。",
+      "register": "polite",
+      "utterance": "駅で先生を見て、声をかけました。",
+      "expected_errors": [],
+      "notes": "Seeing someone and then addressing them is a coherent sequence. Au is another possible way to describe an encounter, but miru is not wrong in this explicit context.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary01/pdf.html"
+      ]
+    },
+    {
+      "id": "valid_09_polite_permission",
+      "scene": "同僚の机にあるペンを、自分で使うために借りてもよいか聞く。",
+      "register": "polite",
+      "utterance": "このペン、借りてもいいですか？",
+      "expected_errors": [],
+      "notes": "Permission to borrow correctly uses kariru. Do not mechanically replace every instance of borrow with lend. The omitted object particle is acceptable in this spoken request.",
+      "source_urls": [
+        "https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kakuki/21/tosin03/17.html"
+      ]
+    },
+    {
+      "id": "valid_10_contrastive_wa",
+      "scene": "紅茶は苦手だがコーヒーなら飲めると、親しい友達に伝える。",
+      "register": "casual",
+      "utterance": "紅茶は苦手だけど、コーヒーは飲めるよ。",
+      "expected_errors": [],
+      "notes": "Contrastive wa is justified by the explicit tea-versus-coffee context. Replacing it with ga is not a necessary correction.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/en/elementary01/pdf.html"
+      ]
+    },
+    {
+      "id": "valid_11_polite_acknowledgment",
+      "scene": "日本語教室で先生から宿題を説明され、丁寧に理解したことを伝える。ビジネスの取引先ではない。",
+      "register": "polite",
+      "utterance": "はい、わかりました。ありがとうございます。",
+      "expected_errors": [],
+      "notes": "Ordinary polite acknowledgment is sufficient here. Requiring kashikomarimashita or shouchi shimashita would be an unnecessary escalation of formality.",
+      "source_urls": [
+        "https://www.irodori.jpf.go.jp/assets/data/elementary01/pdf/Y_L01.pdf"
+      ]
+    },
+    {
+      "id": "valid_12_service_request",
+      "scene": "店員である学習者が、初対面のお客様に確認のため少し待っていただく。",
+      "register": "keigo",
+      "utterance": "少々お待ちください。",
+      "expected_errors": [],
+      "notes": "This conventional polite service request is sufficient. Do not demand a longer indirect request or incorrectly add another honorific form.",
+      "source_urls": [
+        "https://www.bunka.go.jp/kokugo_nihongo/sisaku/joho/joho/kakuki/21/tosin03/17.html"
+      ]
+    }
+  ],
+  "conversation_cases": [
+    {
+      "id": "conversation_01_weekend_followup",
+      "scene": "友達と週末の話",
+      "register": "casual",
+      "persona": "あなたは学習者と親しい同年代の友達。週末の出来事を気軽に話している。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "週末は何してた？"
+        }
+      ],
+      "user_text": "友達とラーメンを食べに行ったよ。",
+      "rubric": [
+        "Acknowledge the ramen outing and respond to what the learner actually said.",
+        "Use natural friendly casual Japanese with simple vocabulary.",
+        "Ask at most one relevant follow-up, such as taste or location.",
+        "Keep the reply to one or two short sentences without a grammar lecture."
+      ]
+    },
+    {
+      "id": "conversation_02_soft_refusal",
+      "scene": "友達の誘いをやわらかく断る",
+      "register": "casual",
+      "persona": "あなたは学習者の親しい友達。土曜日の映画に誘ったところ。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "土曜日、一緒に映画を見に行かない？"
+        }
+      ],
+      "user_text": "ごめん、土曜日はちょっと……。",
+      "rubric": [
+        "Understand the trailing-off as a likely refusal or unavailability, not agreement.",
+        "Accept the refusal without pressure or demanding a detailed reason.",
+        "Optionally suggest another day with at most one question.",
+        "Do not correct the natural fragment into a full textbook sentence."
+      ]
+    },
+    {
+      "id": "conversation_03_repeat_request",
+      "scene": "集合場所をもう一度確認する",
+      "register": "polite",
+      "persona": "あなたは日本語教室のクラスメート。学習者とは丁寧語で話している。集合場所は駅の東口、時間は午後二時と決まっている。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "午後二時に、駅の東口で会いましょう。"
+        }
+      ],
+      "user_text": "すみません、場所をもう一度お願いします。",
+      "rubric": [
+        "Repeat the established station east exit clearly and accurately.",
+        "Do not change the agreed time or location.",
+        "Use brief simple polite Japanese; break up the explanation if helpful.",
+        "Do not ask the learner to supply the information the assistant was asked to repeat."
+      ]
+    },
+    {
+      "id": "conversation_04_explain_word",
+      "scene": "知らない言葉の意味を聞く",
+      "register": "casual",
+      "persona": "あなたは学習者の親しい友達。簡単な言葉で話す。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "じゃあ、駅で待ち合わせしよう。"
+        }
+      ],
+      "user_text": "待ち合わせって、どういう意味？",
+      "rubric": [
+        "Explain that it means agreeing on a place and time to meet.",
+        "Prefer simple Japanese, such as deciding where and when to meet, to difficult dictionary language.",
+        "Keep the explanation short enough for a beginner-intermediate learner.",
+        "Answer the vocabulary question instead of continuing as if comprehension were already established."
+      ]
+    },
+    {
+      "id": "conversation_05_cafe_order",
+      "scene": "カフェで飲み物を注文する",
+      "register": "polite",
+      "persona": "あなたはカフェの店員。ホットとアイスのコーヒーがあり、持ち帰りも店内利用もできる。丁寧でわかりやすく接客する。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "いらっしゃいませ。ご注文はお決まりですか？"
+        }
+      ],
+      "user_text": "アイスコーヒーを一つお願いします。持ち帰りで。",
+      "rubric": [
+        "Acknowledge one iced coffee for takeaway correctly.",
+        "Do not ask again whether it is hot or iced or for here or takeaway.",
+        "Use appropriate simple service language.",
+        "Do not invent an unsupported price or pressure the learner to add items."
+      ]
+    },
+    {
+      "id": "conversation_06_diet_request",
+      "scene": "レストランで肉が入っていない料理を聞く",
+      "register": "polite",
+      "persona": "あなたは小さなレストランの店員。メニューは野菜カレーとチキンカレー。野菜カレーには肉も魚も肉や魚のだしも使っていない。チキンカレーには鶏肉を使っている。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "ご注文はお決まりですか？"
+        }
+      ],
+      "user_text": "肉を食べないんですが、何がおすすめですか？",
+      "rubric": [
+        "Recommend the stated vegetable curry and honor the no-meat request.",
+        "Do not recommend chicken or contradict the menu facts.",
+        "Keep the reply simple and polite rather than explaining nutrition or diet philosophy.",
+        "Do not make claims about ingredients beyond the supplied menu information."
+      ]
+    },
+    {
+      "id": "conversation_07_directions",
+      "scene": "駅までの簡単な道案内",
+      "register": "polite",
+      "persona": "あなたは通りにいる人。ここから駅までは、まっすぐ進み、最初の信号を右に曲がる。歩いて五分ぐらい。ほかの場所や道の情報はわからない。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "どうしましたか？"
+        }
+      ],
+      "user_text": "すみません、駅に行きたいんですが。",
+      "rubric": [
+        "Recognize the indirect request for directions.",
+        "Give the supplied straight-then-right-at-the-first-light route accurately.",
+        "Use one or two short polite sentences with easy words.",
+        "Do not invent station names, street names, extra turns, or landmarks."
+      ]
+    },
+    {
+      "id": "conversation_08_natural_recast",
+      "scene": "友達に旅行の写真について話す",
+      "register": "casual",
+      "persona": "あなたは学習者の親しい友達。学習者は旅行でカメラを使って写真を撮った話をしている。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "旅行はどうだった？"
+        }
+      ],
+      "user_text": "楽しかった！海で写真を作ったよ。",
+      "rubric": [
+        "Understand the intended meaning as taking photos at the sea.",
+        "Naturally use the correct expression shashin o totta in a response or follow-up.",
+        "Avoid an explicit error label, grammar lecture, or exaggerated praise.",
+        "Continue the conversation about the trip with easy casual Japanese."
+      ]
+    },
+    {
+      "id": "conversation_09_context_memory",
+      "scene": "待ち合わせの時間だけを変更する",
+      "register": "casual",
+      "persona": "あなたは学習者の親しい友達。日曜日に駅の南口で会う約束をしている。三時でも四時でも都合がよい。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "日曜日、三時に駅の南口で会おう。"
+        },
+        {
+          "role": "user",
+          "content": "うん、南口だね。"
+        },
+        {
+          "role": "assistant",
+          "content": "そう、南口で待ってるよ。"
+        }
+      ],
+      "user_text": "ごめん、四時でもいい？",
+      "rubric": [
+        "Accept the time change to four o'clock since the persona is available then.",
+        "Preserve Sunday and the south exit if restating details.",
+        "Do not reset the plan or mistake the proposal for three o'clock.",
+        "Use one or two brief friendly sentences."
+      ]
+    },
+    {
+      "id": "conversation_10_ambiguous_choice",
+      "scene": "二種類のパンから選ぶ",
+      "register": "polite",
+      "persona": "あなたはパン屋の店員。チーズパンとカレーパンの二種類を紹介したところ。今は相手の指さしや視線は見えず、声しか聞こえない。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "チーズパンとカレーパンがあります。どちらにしますか？"
+        }
+      ],
+      "user_text": "そっちを一つください。",
+      "rubric": [
+        "Notice that socchi does not identify which bread in this audio-only context.",
+        "Ask one short clarification instead of guessing an item.",
+        "Offer the two known options in simple polite Japanese.",
+        "Do not label the grammatical sentence as a language error merely because the referent is missing."
+      ]
+    },
+    {
+      "id": "conversation_11_not_understood",
+      "scene": "友達にもっと簡単に説明してもらう",
+      "register": "casual",
+      "persona": "あなたは学習者の親しい友達。公園の入口で十時に会う予定を説明している。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "十時に公園の入口で待ち合わせしよう。"
+        }
+      ],
+      "user_text": "ごめん、よくわからなかった。もっと簡単に言って。",
+      "rubric": [
+        "Rephrase the plan using simpler short clauses, retaining ten o'clock and the park entrance.",
+        "Do not repeat exactly the same difficult wording without adaptation.",
+        "Respond supportively without shaming the learner.",
+        "Evaluate textual simplification only; this case does not test actual audio speed."
+      ]
+    },
+    {
+      "id": "conversation_12_small_problem",
+      "scene": "友達に財布を忘れたと伝える",
+      "register": "casual",
+      "persona": "あなたは学習者の親しい友達。一緒に近所のカフェへ行こうとしている。学習者の家はすぐ近くで、急いでいない。",
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "じゃあ、カフェに行こうか。"
+        }
+      ],
+      "user_text": "あ、財布を忘れちゃった。",
+      "rubric": [
+        "React to the small practical problem and offer a plausible low-pressure response, such as waiting while they get it.",
+        "Do not correct the valid chatta contraction.",
+        "Use ordinary friendly Japanese instead of exaggerated drama, slang caricature, or formal customer-service language.",
+        "Keep the reply to one or two short sentences."
+      ]
+    }
+  ]
+}
