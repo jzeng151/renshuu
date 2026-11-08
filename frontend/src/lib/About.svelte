@@ -21,6 +21,9 @@
   <li><b>Kanji teaching order</b>:
     <a href="https://github.com/scriptin/topokanji">TopoKanji</a>,
     <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+  <li><b>Radical variants and names</b>:
+    <a href="https://www.unicode.org/ucd/">Unicode Character Database</a>,
+    © Unicode, Inc., <a href="https://www.unicode.org/license.txt">Unicode License v3</a>.</li>
   <li><b>Pitch accent</b>: UniDic aType fields (unidic-lite), BSD.</li>
   <li><b>Grammar pattern enumeration</b>: Jonathan Waller's JLPT grammar lists,
     CC BY. Explanations are original to this app.</li>

@@ -227,7 +227,7 @@ async def item_detail(item_type: str, item_id: str, request: Request):
         if row is None:
             raise HTTPException(404, "no such component")
         return {"item_type": "component", "component": row["component"],
-                "strokes": row["strokes"]}
+                "strokes": row["strokes"], "meanings": json.loads(row["meanings"])}
     raise HTTPException(422, "unknown item type")
 
 

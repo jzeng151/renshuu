@@ -26,7 +26,8 @@ CREATE TABLE IF NOT EXISTS kanji_items(
 CREATE TABLE IF NOT EXISTS components(
   component TEXT PRIMARY KEY,
   strokes INTEGER NOT NULL,
-  taught INTEGER NOT NULL DEFAULT 0
+  taught INTEGER NOT NULL DEFAULT 0,
+  meanings TEXT NOT NULL DEFAULT '[]'
 );
 CREATE TABLE IF NOT EXISTS knowledge_state(
   id INTEGER PRIMARY KEY,
@@ -117,6 +118,7 @@ CREATE INDEX IF NOT EXISTS idx_vocab_reading ON vocab_items(reading);
 # "already migrated" signal, so the except is not a silent failure hole.
 MIGRATIONS = [
     "ALTER TABLE conversation_tasks ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE components ADD COLUMN meanings TEXT NOT NULL DEFAULT '[]'",
 ]
 
 

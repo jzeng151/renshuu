@@ -13,6 +13,11 @@ curl -fsSL "https://raw.githubusercontent.com/hoffmannjp/krad-unicode/master/kra
 curl -fsSL "https://raw.githubusercontent.com/hoffmannjp/krad-unicode/master/krad_components.json" -o "$K/krad_components.json"
 curl -fsSL "https://raw.githubusercontent.com/scriptin/topokanji/master/lists/aozora.txt" -o "$K/topo.txt" \
   || curl -fsSL "https://raw.githubusercontent.com/scriptin/topokanji/main/lists/aozora.txt" -o "$K/topo.txt"
+U="$ROOT/data/sources/unicode"; mkdir -p "$U"
+UCD_VERSION="${UCD_VERSION:-18.0.0}"
+for f in EquivalentUnifiedIdeograph.txt CJKRadicals.txt; do
+  curl -fsSL "https://www.unicode.org/Public/$UCD_VERSION/ucd/$f" -o "$U/$f"
+done
 KVG="$ROOT/data/sources/kanjivg"
 if [ ! -d "$KVG/kanji" ]; then
   echo "== KanjiVG =="

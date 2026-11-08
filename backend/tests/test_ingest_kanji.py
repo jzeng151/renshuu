@@ -14,7 +14,8 @@ def make_conn(tmp_path):
 def test_ingest_kanji_merges_sources(tmp_path):
     conn = make_conn(tmp_path)
     stats = ingest_kanji(conn, FIX)
-    assert stats == {"kanji": 4, "components": 3, "topo_ordered": 4}
+    assert stats == {"kanji": 4, "components": 3, "topo_ordered": 4,
+                     "components_with_meanings": 3}
     row = conn.execute("SELECT * FROM kanji_items WHERE kanji='唱'").fetchone()
     assert row["jlpt_level"] == 1
     assert json.loads(row["components"]) == ["口", "日"]

@@ -31,6 +31,13 @@ def test_kanji_detail_and_404s(client):
     assert client.get("/api/items/wat/1").status_code == 422
 
 
+def test_component_detail_has_meanings(client):
+    client.app.state.conn.execute(
+        "INSERT INTO components(component,strokes,meanings) VALUES ('子',3,'[\"child\"]')")
+    d = client.get("/api/items/component/子").json()
+    assert d["meanings"] == ["child"] and d["strokes"] == 3
+
+
 def test_furigana_endpoint(client):
     r = client.post("/api/furigana", json={"text": "学校に行く"})
     assert r.status_code == 200

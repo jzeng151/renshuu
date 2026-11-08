@@ -12,6 +12,7 @@ re-downloads every file from its original source.
 | `kanji/krad.json`, `kanji/krad_components.json` | [krad-unicode](https://github.com/hoffmannjp/krad-unicode), a Unicode/JSON conversion of the EDRDG [RADKFILE/KRADFILE](https://www.edrdg.org/krad/kradinf.html) | CC BY-SA ([`LICENSES/krad-unicode-CC-BY-SA-3.0.txt`](LICENSES/krad-unicode-CC-BY-SA-3.0.txt), [`LICENSES/EDRDG-licence.txt`](LICENSES/EDRDG-licence.txt)) |
 | `kanji/topo.txt` | [TopoKanji](https://github.com/scriptin/topokanji) `lists/aozora.txt` | Multi-licensed by the author; used here under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `kanjivg/kanji/*.svg` | [KanjiVG](https://kanjivg.tagaini.net) by Ulrich Apel | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) ([`LICENSES/KanjiVG-CC-BY-SA-3.0.txt`](LICENSES/KanjiVG-CC-BY-SA-3.0.txt)) |
+| `unicode/EquivalentUnifiedIdeograph.txt`, `unicode/CJKRadicals.txt` | [Unicode Character Database](https://www.unicode.org/ucd/) 18.0.0, © Unicode, Inc. Used to give radical-variant components a meaning | [Unicode License v3](https://www.unicode.org/license.txt) ([`LICENSES/Unicode-License-v3.txt`](LICENSES/Unicode-License-v3.txt)) |
 
 ## EDRDG acknowledgement
 

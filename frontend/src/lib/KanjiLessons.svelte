@@ -128,6 +128,7 @@
       {/each}
     {/if}
   {:else if detail && lessons[i].kind === 'component'}
+    {#if detail.meanings?.length}<p>{detail.meanings.join(', ')}</p>{/if}
     <p>Component · {detail.strokes} strokes</p>
   {/if}
   {#if finishFailed}<p>Could not save completion. <button onclick={next}>Retry</button></p>{/if}

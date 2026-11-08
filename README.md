@@ -147,8 +147,9 @@ Makefile provides convenience aliases on systems with Make installed.
 
 The vocabulary, kanji, decomposition, kanji-order, and stroke-order data in
 `data/sources/` come from third-party open datasets: open-anki-jlpt-decks,
-kanji-data (KANJIDIC2), krad-unicode (RADKFILE/KRADFILE), TopoKanji, and KanjiVG.
-They keep their own licenses (MIT, CC BY, and CC BY-SA) and are not covered by
+kanji-data (KANJIDIC2), krad-unicode (RADKFILE/KRADFILE), TopoKanji, KanjiVG,
+and the Unicode Character Database. They keep their own licenses (MIT, CC BY,
+CC BY-SA, and the Unicode License) and are not covered by
 the license of this project's code. See
 [`data/sources/NOTICE.md`](data/sources/NOTICE.md) for sources, licenses, and
 changes, and [`data/sources/LICENSES/`](data/sources/LICENSES/) for license texts.
