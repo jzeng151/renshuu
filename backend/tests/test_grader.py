@@ -3,7 +3,7 @@ import httpx
 import pytest
 from app.db import connect, init_db
 from app.engine.scenarios import seed_scenarios
-from app.engine.grader import grade_attempt, accept_error
+from app.engine.grader import grade_attempt, accept_error, GRADER_SCHEMA, VALID_TYPES
 from app.speech.llm import LLMClient
 
 GRADE_JSON = json.dumps({
@@ -35,6 +35,21 @@ def llm_json(payload):
     def handler(request):
         return httpx.Response(200, json={"message": {"content": payload}})
     return LLMClient(base_url="http://test", transport=httpx.MockTransport(handler))
+
+
+@pytest.mark.anyio
+async def test_grade_requests_grader_schema(tmp_path):
+    conn = make_conn(tmp_path)
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["format"])
+        return httpx.Response(200, json={"message": {"content": GRADE_JSON}})
+    llm = LLMClient(base_url="http://test", transport=httpx.MockTransport(handler))
+    await grade_attempt(conn, attempt_id=1, llm=llm)
+    assert sent == [GRADER_SCHEMA]
+    assert GRADER_SCHEMA["required"] == ["errors", "register_ok"]
+    assert set(GRADER_SCHEMA["properties"]["errors"]["items"]["properties"]["type"]["enum"]) == VALID_TYPES
 
 
 @pytest.mark.anyio

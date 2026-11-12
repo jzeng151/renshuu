@@ -32,10 +32,13 @@ class LLMClient:
             "model": self.model, "messages": messages, "stream": False,
             "think": False, "options": {"temperature": temperature}})
 
-    async def chat_json(self, messages):
+    async def chat_json(self, messages, schema=None):
+        # A JSON schema makes Ollama constrain decoding to that structure, so
+        # required fields cannot be dropped; without one, any JSON is allowed.
         content = await self._post({
             "model": self.model, "messages": messages, "stream": False,
-            "think": False, "format": "json", "options": {"temperature": 0}})
+            "think": False, "format": schema if schema is not None else "json",
+            "options": {"temperature": 0}})
         try:
             return json.loads(content)
         except json.JSONDecodeError as e:

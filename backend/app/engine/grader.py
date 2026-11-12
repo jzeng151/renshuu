@@ -16,6 +16,30 @@ GRADER_SYSTEM = """あなたは日本語の先生です。学習者の発話だ�
 VALID_TYPES = {"lexical", "grammar", "register"}
 MAX_ERRORS = 5
 
+# Passed to Ollama as a structured-output schema. Kept a pure literal so the
+# benchmark harness (backend/scripts/japanese_benchmark.py) can read it.
+GRADER_SCHEMA = {
+    "type": "object",
+    "required": ["errors", "register_ok"],
+    "properties": {
+        "errors": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+                "type": "object",
+                "required": ["type", "learner_form", "corrected_form", "note"],
+                "properties": {
+                    "type": {"type": "string", "enum": ["lexical", "grammar", "register"]},
+                    "learner_form": {"type": "string"},
+                    "corrected_form": {"type": "string"},
+                    "note": {"type": "string"},
+                },
+            },
+        },
+        "register_ok": {"type": "boolean"},
+    },
+}
+
 
 def _match_vocab_item(conn, learner_form):
     for lemma in content_lemmas(learner_form):
@@ -43,7 +67,8 @@ async def grade_attempt(conn, attempt_id, llm):
     scene = f"場面: {task['title']} / 期待される話し方: {task['register']}"
     raw = await llm.chat_json([
         {"role": "system", "content": GRADER_SYSTEM},
-        {"role": "user", "content": f"{scene}\n\n学習者の発話:\n{learner_turns}"}])
+        {"role": "user", "content": f"{scene}\n\n学習者の発話:\n{learner_turns}"}],
+        schema=GRADER_SCHEMA)
 
     errors = []
     raw_errors = raw.get("errors") if isinstance(raw, dict) else None

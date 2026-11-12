@@ -35,6 +35,18 @@ async def test_chat_json_mode_parses():
 
 
 @pytest.mark.anyio
+async def test_chat_json_sends_schema_as_format():
+    schema = {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}
+
+    def handler(request):
+        assert json.loads(request.content)["format"] == schema
+        return httpx.Response(200, json={"message": {"content": '{"ok": false}'}})
+    client = make_client(handler)
+    out = await client.chat_json([{"role": "user", "content": "grade"}], schema=schema)
+    assert out == {"ok": False}
+
+
+@pytest.mark.anyio
 async def test_connection_error_raises_unavailable():
     def handler(request):
         raise httpx.ConnectError("refused")

@@ -60,6 +60,8 @@ def app_prompts():
     return {
         "grader_system": constant_from_source(
             BACKEND / "app/engine/grader.py", "GRADER_SYSTEM"),
+        "grader_schema": constant_from_source(
+            BACKEND / "app/engine/grader.py", "GRADER_SCHEMA"),
         "conversation_system": constant_from_source(
             BACKEND / "app/engine/conversation.py", "SYSTEM_TEMPLATE"),
         "register_labels": constant_from_source(
@@ -355,7 +357,7 @@ def main(argv=None):
         "section": args.section, "limit_per_section": args.limit, "timeout_seconds": args.timeout,
         "think": False, "options": {"temperature": 0, "seed": 42, "num_ctx": 4096},
         "correction_num_predict": args.correction_tokens, "conversation_num_predict": 256,
-        "correction_format": "json", "keep_alive": "10m",
+        "correction_format": prompts["grader_schema"], "keep_alive": "10m",
     }
     if args.output.exists():
         document = json.loads(args.output.read_text(encoding="utf-8"))
@@ -389,7 +391,7 @@ def main(argv=None):
                    "stream": False, "think": False, "keep_alive": config["keep_alive"],
                    "options": {**config["options"], "num_predict": config[f"{section}_num_predict"]}}
         if section == "correction":
-            payload["format"] = "json"
+            payload["format"] = config["correction_format"]
         request_result = post_json(args.base_url, "/api/chat", payload, args.timeout)
         content = response_content(request_result)
         score = score_correction(case, content) if section == "correction" else describe_conversation(content)
