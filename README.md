@@ -61,7 +61,7 @@ executable paths; use forward slashes in the file on Windows, for example:
 ```dotenv
 OLLAMA_EXECUTABLE=C:/path/to/ollama.exe
 VOICEVOX_EXECUTABLE=C:/path/to/voicevox/run.exe
-OLLAMA_MODEL=qwen3:32b
+OLLAMA_MODEL=hf.co/JMingo/gemma-4-26B-A4B-it-qat-japanese-pruned-GGUF:128e-Q4_0
 OLLAMA_URL=http://127.0.0.1:11434
 VOICEVOX_URL=http://127.0.0.1:50021
 ASR_MODEL=large-v3
@@ -71,16 +71,63 @@ Install [Ollama](https://ollama.com/download/windows) and
 [VOICEVOX Engine](https://github.com/VOICEVOX/voicevox_engine/releases) if these
 services have not been provisioned. An already-running Ollama or VOICEVOX service
 can be used without the executable settings. Keep the services bound to loopback.
-To download the default conversation model, use `ollama pull qwen3:32b` after
-starting Ollama; for a portable installation, invoke its full executable path.
+To download the recommended conversation model, see
+[Choosing the conversation model](#choosing-the-conversation-model); for a
+portable Ollama installation, invoke its full executable path.
 Changing `OLLAMA_MODEL` selects a different model already pulled into Ollama.
-The default is a large download and uses substantial GPU memory alongside ASR.
 
 The speech recognition default is **large-v3**, which downloads from Hugging Face
 on first use. Allow extra time for that first multi-gigabyte download. Use
 `ASR_MODEL` only when intentionally selecting another compatible faster-whisper
 model. The initial vocabulary placement helps the conversation engine choose
 appropriate words; an unplaced learner may receive frequent fallback lines.
+
+## Choosing the conversation model
+
+The recommended model is Gemma 4 26B-A4B (QAT, Q4_0), all 128 experts, from
+[JMingo/gemma-4-26B-A4B-it-qat-japanese-pruned-GGUF](https://huggingface.co/JMingo/gemma-4-26B-A4B-it-qat-japanese-pruned-GGUF):
+
+```text
+ollama pull hf.co/JMingo/gemma-4-26B-A4B-it-qat-japanese-pruned-GGUF:128e-Q4_0
+```
+
+Then set `OLLAMA_MODEL` in `.env.local` to that name. The code default remains
+`qwen3:32b` when `OLLAMA_MODEL` is unset.
+
+The same repository also has Japanese expert-pruned versions, where experts were
+removed according to how rarely they are used on Japanese text. On this app's
+tasks the pruning cost quality, so the full 128-expert file is recommended.
+
+Measured on 2026-11-11 with `backend/scripts/japanese_benchmark.py` (24
+correction cases, of which 12 contain a planted error and 12 are error-free, plus
+12 conversation turns), Ollama 0.40.13, and an RTX 4090 (24.6 GB):
+
+| Model | Download | Errors caught (of 12) | Fully correct, JSON schema (of 24) | Fully correct, plain JSON (of 24) | Invalid JSON, plain (of 24) | GPU used with Whisper `large-v3` | Speed |
+|---|---|---|---|---|---|---|---|
+| **Gemma 4 26B-A4B, 128 experts** | 13.3 GiB | **11** | **23** | 22 | 0 | 21.1 GB | 174 tok/s |
+| Gemma 4 26B-A4B, Japanese-pruned to 96 experts | 10.3 GiB | 10 | 21 | 9 | 14 | 17.8 GB | 164 tok/s |
+| Gemma 4 26B-A4B, Japanese-pruned to 72 experts | 8.0 GiB | 0 | not run | 0 | 24 | not run | not run |
+| `qwen3.8:27b` | 17 GB | 8 | 20 | 20 | 0 | 24.0 GB (0.6 GB free) | 31 tok/s |
+| `gemma4:12b` | 8 GB | 7 | 14 | 14 | 0 | 15.7 GB | 152 tok/s |
+| `qwen3:32b` | 20 GB | 8 | not run | 16 | 0 | does not fit | not run |
+| `llm-jp-4.1-8b-thinking` (Q4_K_M) | 5.5 GB | 7 | not run | 17 | 0 | not run | not run |
+| `qwen3.5:27b` | 17 GB | 5 | not run | 15 | 1 | not run | not run |
+| `qwen3.5:9b` | 6.6 GB | 2 | not run | 11 | 1 | not run | not run |
+
+- **Errors caught** comes from the schema run where one exists, otherwise from
+  the plain-JSON run. "Fully correct" means the case passed strict scoring:
+  every planted error found, no false flags, valid JSON.
+- **JSON schema** is how the app grades: since commit `a120bf9`, grading output is
+  constrained to `GRADER_SCHEMA` in `backend/app/engine/grader.py`. **Plain
+  JSON** is the older mode, which only asked for "any JSON".
+- The 96-expert version gives good corrections but, under plain JSON, often omits
+  the required `register_ok` field. The 72-expert version produced malformed
+  JSON in every case and got stuck repeating one phrase in a conversation reply.
+- GPU use includes about 2–2.7 GB taken by other desktop applications. Whisper
+  `large-v3` itself uses about 4.3 GB. A model that leaves under 1 GB free will
+  slow sharply if anything else uses the GPU.
+- This is a small, locally authored test set; differences of one or two cases
+  are not conclusive. It does not score naturalness or teaching quality.
 
 ## Check and test
 
