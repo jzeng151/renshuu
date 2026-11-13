@@ -48,6 +48,9 @@ sources (requires Bash, curl, unzip, sha256sum, and uv).
 bun run dev
 ```
 
+In Git Bash or a Linux/macOS shell, `scripts/dev_up.sh` does the same and also
+installs missing frontend dependencies and builds `data/app.db` if it is absent.
+
 Open [http://localhost:5173](http://localhost:5173). The backend runs on port 8710.
 Ctrl+C stops the development processes started by the launcher. The root commands
 work in PowerShell without GNU Make or Bash. Separate terminals can use
@@ -186,9 +189,9 @@ docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
 Compose passes `OLLAMA_MODEL`, `OLLAMA_URL`, `VOICEVOX_URL`, and `ASR_MODEL` to the
 backend. Set them in the shell, in Compose's `.env`, or pass
 `docker compose --env-file .env.local ...`; Compose does not automatically read
-`.env.local`. Keep the default loopback bind addresses. The Bash helper
-`scripts/dev_up.sh` remains available for Linux/Docker development, and the
-Makefile provides convenience aliases on systems with Make installed.
+`.env.local`. Keep the default loopback bind addresses. `scripts/dev_up.sh
+--docker` starts the Compose services, waits for them, and then runs the
+frontend; the Makefile provides convenience aliases on systems with Make installed.
 
 ## Data and licenses
 
