@@ -37,16 +37,24 @@
 {#if result}
   <h2>Placement {result.status}</h2>
   {#if result.status === 'inflated'}
-    <p>Too many made-up words marked as known. Take it again, honestly this time.</p>
+    <p>Too many made-up words were marked as familiar for a reliable estimate. No review cards were added.</p>
     <button onclick={begin}>Redo</button>
   {:else}
+    <p>Only real words whose meanings you chose correctly count as verified. Missed and untested words aren't added to review. Existing review progress stays unchanged.</p>
     <ul>
       {#each Object.entries(result.per_level) as [level, info]}
-        <li>N{level}: {(info.ratio * 100).toFixed(0)}% known</li>
+        <li>
+          N{level}:
+          {#if info.tested_count}
+            {(info.ratio * 100).toFixed(0)}% estimated recognition · {info.verified_count} of {info.tested_count} words verified
+          {:else}
+            Not tested
+          {/if}
+        </li>
       {/each}
     </ul>
     {#if result.false_alarm_rate > 0}
-      <p>Your estimate was adjusted for uncertain word claims.</p>
+      <p>Marking made-up words as familiar lowered the estimates, not the verified counts.</p>
     {/if}
   {/if}
 {:else if session}

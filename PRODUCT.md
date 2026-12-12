@@ -57,7 +57,9 @@ freezes a session: Ollama (`qwen3:32b`) 30s, faster-whisper ASR 20s, VOICEVOX TT
 
 Confirmed and built: first-run kana check with a drill for weak rows; adaptive
 yes/no vocab placement presented as audio plus kana, never kanji, with pseudoword
-traps that flag inflated self-assessment; FSRS review queue across vocab, kanji,
+traps that flag inflated self-assessment. Placement estimates are separate from
+verified answers: only confirmed words seed new recognition cards. Other features
+include an FSRS review queue across vocab, kanji,
 grammar, and components, with separate recognition and production directions;
 kanji lessons in TopoKanji order with KanjiVG stroke-order animation, component
 then kanji then unlocked vocabulary; kanji pace 3-15/day with a projected

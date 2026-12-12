@@ -11,15 +11,17 @@ BASE_PER_LEVEL = 12
 MAX_PER_LEVEL = 60
 PSEUDO_COUNT = 10
 MAX_PSEUDO_CLAIMS = 2
-BULK_KNOWN_RATIO = 0.85
-BULK_UNKNOWN_RATIO = 0.15
+# These bands control reserve sampling only, never which cards we seed.
+HIGH_RATIO = 0.85
+LOW_RATIO = 0.15
 SEED_STABILITY_DAYS = 30.0
 
 
 def _eligible_rows(conn, level):
     return conn.execute(
         "SELECT id, reading, meaning FROM vocab_items v"
-        " WHERE jlpt_level=? AND reading NOT LIKE '%～%' AND expression NOT LIKE '%～%'"
+        " WHERE jlpt_level=? AND supplemental=0"
+        " AND reading NOT LIKE '%～%' AND expression NOT LIKE '%～%'"
         " AND reading NOT LIKE '%;%' AND expression NOT LIKE '%;%'"
         " AND (SELECT COUNT(*) FROM vocab_items h WHERE h.reading=v.reading)=1",
         (level,)).fetchall()
@@ -99,11 +101,11 @@ def _score(items, level, extra_hits=0, extra_answers=0):
 
 
 def _band(score):
-    if score >= BULK_KNOWN_RATIO:
-        return "known"
-    if score <= BULK_UNKNOWN_RATIO:
-        return "unknown"
-    return "sampled"
+    if score >= HIGH_RATIO:
+        return "high"
+    if score <= LOW_RATIO:
+        return "low"
+    return "middle"
 
 
 def _next_index(items):
@@ -176,19 +178,18 @@ def finish_session(conn, sid, now=None):
     per_level = {}
     for level in (5, 4, 3, 2, 1):
         answered = [it for it in items if it["level"] == level and it["answer"] is not None]
-        verified = [it for it in answered if it["answer"]]
+        verified = [it["vocab_id"] for it in answered if it["answer"]]
         ratio = _score(items, level)
         per_level[level] = {"ratio": round(ratio, 3),
                             "raw_ratio": round(len(verified) / len(answered), 3) if answered else 0.0,
-                            "claimed": [it["vocab_id"] for it in verified]}
-        if ratio >= BULK_KNOWN_RATIO:
-            ids = [r["id"] for r in conn.execute(
-                "SELECT id FROM vocab_items WHERE jlpt_level=?", (level,))]
-        elif ratio <= BULK_UNKNOWN_RATIO:
-            ids = []
-        else:
-            ids = per_level[level]["claimed"]
-        for vid in ids:
+                            "verified_count": len(verified),
+                            "tested_count": len(answered),
+                            "claimed": verified}
+        for vid in verified:
+            # Retakes must preserve even learning or lapsed cards outside the known set.
+            if conn.execute("SELECT 1 FROM knowledge_state WHERE item_type='vocab'"
+                            " AND item_id=? AND direction='recognition'", (str(vid),)).fetchone():
+                continue
             save_card(conn, "vocab", str(vid), "recognition", _seeded_card(now, vid), commit=False)
     conn.execute("UPDATE placement_sessions SET status='finished' WHERE id=?", (sid,))
     conn.commit()
