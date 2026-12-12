@@ -1,4 +1,5 @@
 import sqlite3
+import pytest
 from app.db import connect, init_db
 
 
@@ -23,6 +24,44 @@ def test_knowledge_state_unique_per_direction(tmp_path):
         assert False, "expected IntegrityError"
     except sqlite3.IntegrityError:
         pass
+
+
+def test_init_upgrades_review_check_without_replacing_schedules(tmp_path):
+    conn = connect(tmp_path / "t.db")
+    conn.executescript("""
+        CREATE TABLE knowledge_state(
+          id INTEGER PRIMARY KEY,
+          item_type TEXT NOT NULL CHECK(item_type IN ('vocab','kanji','grammar','component')),
+          item_id TEXT NOT NULL,
+          direction TEXT NOT NULL CHECK(direction IN ('recognition','production')),
+          card_json TEXT NOT NULL,
+          due TEXT NOT NULL,
+          state TEXT NOT NULL,
+          stability REAL NOT NULL,
+          UNIQUE(item_type, item_id, direction)
+        );
+        CREATE INDEX idx_ks_due ON knowledge_state(due);
+    """)
+    insert = "INSERT INTO knowledge_state VALUES (?,?,?,?,?,?,?,?)"
+    old = (42, "vocab", "7", "production", '{"card_id":123}',
+           "2026-05-01T00:00:00+00:00", "Review", 13.5)
+    conn.execute(insert, old)
+    conn.commit()
+
+    init_db(conn)
+    new = (43, "correction", "7", "production", '{"card_id":456}',
+           "2026-05-02T00:00:00+00:00", "Learning", 0.0)
+    conn.execute(insert, new)
+    conn.commit()
+    init_db(conn)
+
+    rows = conn.execute("SELECT * FROM knowledge_state ORDER BY id")
+    assert [tuple(r) for r in rows] == [old, new]
+    assert "idx_ks_due" in {r["name"] for r in conn.execute("PRAGMA index_list(knowledge_state)")}
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(insert, (44, *new[1:]))  # duplicate review key
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(insert, (44, "unknown", *new[2:]))
 
 
 def test_v3_tables_exist(tmp_path):

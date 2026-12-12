@@ -10,6 +10,7 @@
   let minutes = $state(40)
   let plan = $state(null), block = $state(0), loadFailed = $state(false)
   let dashboard = $state(null), studyMode = $state('reviews')
+  let conversationPhase = $state('chat')
   let blockStart = null, mins = { srs_min: 0, input_min: 0, conversation_min: 0, fluency_min: 0 }
   const KEYS = ['srs_min', 'input_min', 'conversation_min', 'fluency_min']
   let remaining = $state(0), ticker = null
@@ -36,7 +37,9 @@
     } catch (e) { loadFailed = true }
   }
   function enter(b) {
+    if (!plan || conversationPhase === 'saving') return
     if (b !== block) {
+      conversationPhase = 'chat'
       cancelRecording()
       stopAudio(settings)
     }
@@ -210,14 +213,14 @@
         <ol>
           {#each strandNames as name, i}
             <li class:current={block === i} class:complete={block > i}>
-              <button onclick={() => enter(i)} aria-current={block === i ? 'step' : undefined}>
+              <button disabled={conversationPhase === 'saving'} onclick={() => enter(i)} aria-current={block === i ? 'step' : undefined}>
                 <span>{i + 1}</span><JapaneseText text={name} center />{#if block > i}<b aria-label="complete">✓</b>{/if}
               </button>
             </li>
           {/each}
         </ol>
         <h2><JapaneseText text="ことば" /></h2>
-        {#if plan.conversation.targets.length}
+        {#if plan.conversation.targets.length && conversationPhase === 'chat'}
           <ul class="target-words">
             {#each plan.conversation.targets.slice(0, 3) as target}
               <li><JapaneseText text={target.expression} /></li>
@@ -271,7 +274,7 @@
             {/if}
           </div>
         {:else if block === 2}
-          <Conversation embedded preselect={{ task_id: plan.conversation.task.id,
+          <Conversation embedded bind:phase={conversationPhase} preselect={{ task_id: plan.conversation.task.id,
                                               targets: plan.conversation.targets }}
                         onadvance={() => enter(3)} />
         {:else}

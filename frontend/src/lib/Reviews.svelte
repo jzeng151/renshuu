@@ -1,15 +1,23 @@
 <script>
+  import { getContext, onDestroy } from 'svelte'
   import JapaneseText from './JapaneseText.svelte'
-  import { getDue, answerReview, getItemDetail } from './api.js'
+  import { getDue, answerReview, getItemDetail, playAudio, stopAudio } from './api.js'
+  const settings = getContext('readingAids')
   let { embedded = false } = $props()
-  let queue = $state([]), current = $state(null), revealed = $state(false)
+  /** @type {Array<{ item_type: string, item_id: string, direction: string }>} */
+  let queue = $state([])
+  const current = $derived(queue[0])
+  const isCorrection = $derived(current?.item_type === 'correction')
+  /** @type {Awaited<ReturnType<typeof getItemDetail>> | null} */
   let detail = $state(null)
+  let revealed = $state(false), loading = $state(true)
   let busy = $state(false), loadFailed = $state(false), rateFailed = $state(false)
   let requestId = null
   async function load() {
+    loading = true
+    revealed = false
     try {
       queue = await getDue()
-      current = queue[0] ?? null
       requestId = current ? crypto.randomUUID() : null
       detail = null
       if (current) {
@@ -19,13 +27,15 @@
       loadFailed = false
     } catch (e) {
       loadFailed = true
+    } finally {
+      loading = false
     }
-    revealed = false
   }
   async function rate(rating) {
-    if (busy) return
+    if (busy || !revealed) return
     busy = true
     rateFailed = false
+    if (isCorrection) stopAudio(settings)
     try {
       await answerReview({ item_type: current.item_type, item_id: current.item_id,
                            direction: current.direction, rating, request_id: requestId })
@@ -37,15 +47,31 @@
     }
   }
   load()
+  onDestroy(() => { if (isCorrection) stopAudio(settings) })
 </script>
 
 <section class:embedded class="review-view">
-  {#if loadFailed}
+  {#if loading}
+    <p role="status"><JapaneseText text="読み込み中…" /></p>
+  {:else if loadFailed}
     <p class="error"><JapaneseText text="Backendに接続できません。" /> <button onclick={load}><JapaneseText text="再試行" center /></button></p>
+  {:else if isCorrection && (!detail?.learner_form || !detail?.corrected_form)}
+    <p class="error" role="alert"><JapaneseText text="復習する文を読み込めませんでした。" /> <button onclick={load}><JapaneseText text="再試行" center /></button></p>
   {:else if current}
     <div class="review-orbit">
       <div class="review-card">
-        {#if detail && current.item_type === 'vocab'}
+        {#if isCorrection}
+          {#if detail.scene}<p><JapaneseText text={detail.scene} center /></p>{/if}
+          <p><JapaneseText text={revealed ? 'あなたの答えと比べましょう。' : '正しく言い直しましょう。'} center /></p>
+          <p class:review-prompt={!revealed}><JapaneseText text={detail.learner_form} center /></p>
+          {#if revealed}
+            <p class="review-prompt"><JapaneseText text={detail.corrected_form} center /></p>
+            {#if detail.note}<p><JapaneseText text={detail.note} center /></p>{/if}
+            <button disabled={busy || settings.audioPlaying} onclick={() => playAudio(settings, detail.corrected_form)}>
+              <JapaneseText text="答えを聞く" center />
+            </button>
+          {/if}
+        {:else if detail && current.item_type === 'vocab'}
           {#if current.direction === 'production'}
             <p class="review-prompt">{detail.meaning}</p>
             {#if revealed}

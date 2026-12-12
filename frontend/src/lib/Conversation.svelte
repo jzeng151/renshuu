@@ -6,7 +6,7 @@
   const settings = getContext('readingAids')
   // preselect (from the session composer) auto-starts a specific task with its
   // target items; null means the standalone tab, which lists tasks as before.
-  let { preselect = null, embedded = false, onadvance = null } = $props()
+  let { preselect = null, embedded = false, onadvance = null, phase = $bindable('chat') } = $props()
   let tasks = $state([]), convo = $state(null), log = $state([]), draft = $state('')
   let busy = $state(false), done = $state(false), loadFailed = $state(false)
   let endFailed = $state(false)
@@ -143,6 +143,7 @@
     let grade = null
     try { grade = await gradeAttempt(fin.attempt_id) } catch (e) { grade = null }
     feedback = { metrics, grade }
+    if (!destroyed) phase = 'feedback'
     done = true; convo = null; segments = []
     return true
   }
@@ -151,11 +152,16 @@
     onadvance?.()
   }
   async function accept(err) {
+    if (phase === 'saving' || err.accepted) return
+    phase = 'saving'
+    err.acceptFailed = false
     try {
       await acceptError(err.id)
       err.accepted = true
     } catch (e) {
-      // retryable; leave the button in place
+      err.acceptFailed = true
+    } finally {
+      if (!destroyed) phase = 'feedback'
     }
   }
   async function loadAndMaybeStart() {
@@ -222,9 +228,20 @@
           {#if feedback.grade.errors.length === 0}<p><JapaneseText text="間違いは見つかりませんでした。" /></p>{/if}
           {#each feedback.grade.errors as err}
             <article class="feedback-item">
-              <p><JapaneseText text={`${err.learner_form} → ${err.corrected_form}`} /></p>
-              {#if err.note}<p><JapaneseText text={err.note} /></p>{/if}
-              {#if err.accepted}✓{:else}<button onclick={() => accept(err)}><JapaneseText text="復習に追加" center /></button>{/if}
+              {#if err.accepted && !err.revealed}
+                <p role="status"><JapaneseText text="復習に追加しました。正しく直して、もう一度言ってみましょう。" /></p>
+                <p class="japanese-line"><JapaneseText text={err.learner_form} /></p>
+                <button onclick={() => (err.revealed = true)}><JapaneseText text="答えを見る" center /></button>
+              {:else}
+                <p><JapaneseText text={`${err.learner_form} → ${err.corrected_form}`} /></p>
+                {#if err.note}<p><JapaneseText text={err.note} /></p>{/if}
+                {#if err.accepted}
+                  ✓ <JapaneseText text="復習に追加済み" />
+                {:else}
+                  {#if err.acceptFailed}<p class="error" role="alert"><JapaneseText text="復習に追加できませんでした。" /></p>{/if}
+                  <button disabled={phase === 'saving'} onclick={() => accept(err)}><JapaneseText text="復習に追加" center /></button>
+                {/if}
+              {/if}
             </article>
           {/each}
         {:else}
@@ -238,7 +255,7 @@
           </div>
         {/if}
       {/if}
-      {#if embedded && done}<button class="primary" onclick={onadvance}><JapaneseText text="流暢さへ" center /></button>{/if}
+      {#if embedded && done}<button class="primary" disabled={phase === 'saving'} onclick={onadvance}><JapaneseText text="流暢さへ" center /></button>{/if}
     </div>
     {#if loadFailed}<p class="error"><JapaneseText text="Backendに接続できません。" /> <button onclick={load}><JapaneseText text="再試行" center /></button></p>{/if}
     {#if !embedded && !done}

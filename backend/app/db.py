@@ -3,7 +3,20 @@ from pathlib import Path
 
 DEFAULT_DB = Path(__file__).resolve().parents[2] / "data" / "app.db"
 
-SCHEMA = """
+KNOWLEDGE_STATE_COLUMNS = """(
+  id INTEGER PRIMARY KEY,
+  item_type TEXT NOT NULL CHECK(item_type IN ('vocab','kanji','grammar','component','correction')),
+  item_id TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK(direction IN ('recognition','production')),
+  card_json TEXT NOT NULL,
+  due TEXT NOT NULL,
+  state TEXT NOT NULL,
+  stability REAL NOT NULL,
+  UNIQUE(item_type, item_id, direction)
+)"""
+DUE_INDEX = "CREATE INDEX IF NOT EXISTS idx_ks_due ON knowledge_state(due)"
+
+SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS vocab_items(
   id INTEGER PRIMARY KEY,
   expression TEXT NOT NULL,
@@ -29,17 +42,7 @@ CREATE TABLE IF NOT EXISTS components(
   taught INTEGER NOT NULL DEFAULT 0,
   meanings TEXT NOT NULL DEFAULT '[]'
 );
-CREATE TABLE IF NOT EXISTS knowledge_state(
-  id INTEGER PRIMARY KEY,
-  item_type TEXT NOT NULL CHECK(item_type IN ('vocab','kanji','grammar','component')),
-  item_id TEXT NOT NULL,
-  direction TEXT NOT NULL CHECK(direction IN ('recognition','production')),
-  card_json TEXT NOT NULL,
-  due TEXT NOT NULL,
-  state TEXT NOT NULL,
-  stability REAL NOT NULL,
-  UNIQUE(item_type, item_id, direction)
-);
+CREATE TABLE IF NOT EXISTS knowledge_state{KNOWLEDGE_STATE_COLUMNS};
 CREATE TABLE IF NOT EXISTS placement_sessions(
   id INTEGER PRIMARY KEY,
   created_at TEXT NOT NULL,
@@ -109,7 +112,7 @@ CREATE TABLE IF NOT EXISTS review_requests(
   rating INTEGER NOT NULL,
   result_json TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_ks_due ON knowledge_state(due);
+{DUE_INDEX};
 CREATE INDEX IF NOT EXISTS idx_vocab_reading ON vocab_items(reading);
 """
 
@@ -135,8 +138,30 @@ def connect(path=DEFAULT_DB):
     return conn
 
 
+def _migrate_correction_cards(conn):
+    sql = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='knowledge_state'"
+    ).fetchone()[0]
+    if "'correction'" in sql:
+        return
+    # SQLite can't widen a CHECK in place. Explicitly include the DDL in the
+    # transaction and copy existing cards verbatim, without backfilling errors.
+    with conn:
+        conn.executescript(f"""
+            BEGIN IMMEDIATE;
+            CREATE TABLE knowledge_state_new{KNOWLEDGE_STATE_COLUMNS};
+            INSERT INTO knowledge_state_new
+                SELECT id, item_type, item_id, direction, card_json, due, state, stability
+                FROM knowledge_state;
+            DROP TABLE knowledge_state;
+            ALTER TABLE knowledge_state_new RENAME TO knowledge_state;
+            {DUE_INDEX};
+        """)
+
+
 def init_db(conn):
     conn.executescript(SCHEMA)
+    _migrate_correction_cards(conn)
     for stmt in MIGRATIONS:
         try:
             conn.execute(stmt)

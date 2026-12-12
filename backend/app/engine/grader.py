@@ -1,6 +1,6 @@
 import json
-from app.engine.fsrs_scheduler import review_item
-from app.engine.morphology import content_lemmas
+from fsrs import Card
+from app.engine.fsrs_scheduler import save_card
 
 GRADER_SYSTEM = """あなたは日本語の先生です。学習者の発話だけを添削します。
 次のJSONだけを出力してください:
@@ -41,19 +41,6 @@ GRADER_SCHEMA = {
 }
 
 
-def _match_vocab_item(conn, learner_form):
-    for lemma in content_lemmas(learner_form):
-        # unidic-lite loanword lemmas carry a "-gloss" suffix (オペラ-opera);
-        # vocab expressions do not, so try the stripped form too.
-        for candidate in (lemma, lemma.split("-")[0]):
-            row = conn.execute(
-                "SELECT id FROM vocab_items WHERE expression=? LIMIT 1",
-                (candidate,)).fetchone()
-            if row:
-                return row["id"]
-    return None
-
-
 async def grade_attempt(conn, attempt_id, llm):
     attempt = conn.execute("SELECT * FROM attempts WHERE id=?", (attempt_id,)).fetchone()
     if attempt is None:
@@ -82,25 +69,24 @@ async def grade_attempt(conn, attempt_id, llm):
 
     stored = []
     for e in errors:
-        vid = _match_vocab_item(conn, e["learner_form"]) if e["type"] == "lexical" else None
         cur = conn.execute(
             "INSERT INTO error_records(attempt_id, error_type, learner_form,"
-            " corrected_form, note, vocab_item_id) VALUES (?,?,?,?,?,?)",
-            (attempt_id, e["type"], e["learner_form"], e["corrected_form"],
-             e.get("note"), vid))
-        stored.append({**e, "id": cur.lastrowid, "vocab_item_id": vid})
+            " corrected_form, note) VALUES (?,?,?,?,?)",
+            (attempt_id, e["type"], e["learner_form"], e["corrected_form"], e.get("note")))
+        stored.append({**e, "id": cur.lastrowid, "vocab_item_id": None})
     conn.commit()
     return {"errors": stored,
             "register_ok": bool(raw.get("register_ok", True)) if isinstance(raw, dict) else True}
 
 
 def accept_error(conn, error_id):
-    row = conn.execute("SELECT * FROM error_records WHERE id=?", (error_id,)).fetchone()
-    if row is None:
-        raise KeyError(f"no error record {error_id}")
-    if row["accepted"]:
-        return
-    if row["vocab_item_id"] is not None:
-        review_item(conn, "vocab", str(row["vocab_item_id"]), "production", rating=1)
-    conn.execute("UPDATE error_records SET accepted=1 WHERE id=?", (error_id,))
-    conn.commit()
+    # Only a new acceptance schedules a card. Replays never reset a review or
+    # retroactively schedule corrections for previously accepted history.
+    with conn:
+        row = conn.execute(
+            "UPDATE error_records SET accepted=1 WHERE id=? AND accepted=0 RETURNING id",
+            (error_id,)).fetchone()
+        if row is not None:
+            save_card(conn, "correction", str(row["id"]), "production", Card(), commit=False)
+        elif conn.execute("SELECT 1 FROM error_records WHERE id=?", (error_id,)).fetchone() is None:
+            raise KeyError(f"no error record {error_id}")
