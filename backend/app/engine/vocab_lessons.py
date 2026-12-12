@@ -1,8 +1,27 @@
-"""Scenario vocabulary shares the normal vocabulary cache and review queue."""
+"""Scenario and deck lessons share vocabulary IDs and the normal review queue."""
 from fsrs import Card
 from app.engine.fsrs_scheduler import save_card
+from app.engine.lesson_content import LESSONS
 
 WORDS_PER_LESSON = 3
+SCENARIO_TERMS = {(w["expression"], w["reading"])
+                  for lesson in LESSONS.values() for w in lesson["words"]}
+_COLORS = (("青", "あお", "blue"), ("赤", "あか", "red"), ("白", "しろ", "white"),
+           ("黄色", "きいろ", "yellow"), ("茶色", "ちゃいろ", "brown"))
+
+
+def study_meaning(row):
+    # Distinguish “blue” the color from “blue” describing a thing. Keep the
+    # imported deck, placement choices and learner-edited glosses unchanged.
+    for noun, reading, gloss in _COLORS:
+        if row["meaning"] != gloss:
+            continue
+        form = (row["expression"], row["reading"])
+        if form == (noun, reading):
+            return f"{gloss} (noun)"
+        if form == (noun + "い", reading + "い"):
+            return f"{gloss} (i-adjective)"
+    return row["meaning"]
 
 
 def seed_words(conn, lessons):
@@ -43,6 +62,43 @@ def plan_lesson(conn, lesson):
     return {**lesson, "words": new[:WORDS_PER_LESSON]}
 
 
+def _deck_words(conn, level):
+    # Isolated audio needs one pronounceable reading, not a suffix, alternative
+    # list or usage note. Reserve authored words for their contextual lessons.
+    # Production reviews mix levels. Hold back identical English cues until
+    # there's context for distinguishing their answers, even across levels.
+    ambiguous = {r[0] for r in conn.execute(
+        "SELECT LOWER(TRIM(meaning)) FROM vocab_items GROUP BY LOWER(TRIM(meaning)) HAVING COUNT(*)>1")}
+    rows = conn.execute("""
+        SELECT v.id, v.expression, v.reading, v.meaning, k.id AS recall_card
+        FROM vocab_items v LEFT JOIN knowledge_state k
+          ON k.item_type='vocab' AND k.item_id=CAST(v.id AS TEXT) AND k.direction='production'
+        WHERE v.supplemental=0 AND v.jlpt_level=? AND v.meaning<>''
+          AND v.meaning NOT LIKE '%prefix%' AND v.meaning NOT LIKE '%suffix%'
+          AND v.reading<>'' AND v.reading NOT GLOB '*[^ぁ-ゖァ-ヺー]*'
+          AND v.expression<>'' AND v.expression NOT GLOB '*[;～〜]*'
+        ORDER BY v.id
+    """, (level,))
+    for row in rows:
+        if (row["expression"], row["reading"]) in SCENARIO_TERMS:
+            continue
+        meaning = study_meaning(row)
+        if meaning.strip().lower() not in ambiguous:
+            yield {**row, "meaning": meaning}
+
+
+def plan_deck(conn, level):
+    words = []
+    remaining = 0
+    for row in _deck_words(conn, level):
+        if row["recall_card"] is not None:
+            continue
+        remaining += 1
+        if len(words) < WORDS_PER_LESSON:
+            words.append({key: row[key] for key in ("id", "expression", "reading", "meaning")})
+    return {"words": words, "remaining": remaining}
+
+
 def practice_targets(conn, lesson, new_words):
     # Fill an incomplete batch with upcoming recall cards from the same scene.
     targets = [{"id": w["id"], "expression": w["expression"]} for w in new_words]
@@ -73,10 +129,22 @@ def lesson_words(conn, lesson, ids):
 
 
 def complete_lesson(conn, lesson, ids):
-    words = lesson_words(conn, lesson, ids)
+    lesson_words(conn, lesson, ids)  # Validate all targets before writing any cards.
+    _schedule_missing(conn, ids)
+
+
+def complete_deck(conn, level, ids):
+    # A retry may arrive after the queue has moved on to the next batch.
+    eligible = {row["id"] for row in _deck_words(conn, level)}
+    if (not 1 <= len(ids) <= WORDS_PER_LESSON or len(set(ids)) != len(ids)
+            or not eligible.issuperset(ids)):
+        raise ValueError("Choose distinct words from this deck level")
+    _schedule_missing(conn, ids)
+
+
+def _schedule_missing(conn, ids):
     with conn:
-        for word in words:
-            word_id = word["id"]
+        for word_id in ids:
             existing = _directions(conn, word_id)
             for direction in ("recognition", "production"):
                 if direction not in existing:

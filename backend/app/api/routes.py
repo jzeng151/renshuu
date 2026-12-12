@@ -115,6 +115,11 @@ class VocabSelection(BaseModel):
     target_ids: list[int] = Field(min_length=1, max_length=vocab_lessons.WORDS_PER_LESSON)
 
 
+class DeckSelection(BaseModel):
+    level: int = Field(ge=1, le=5)
+    target_ids: list[int] = Field(min_length=1, max_length=vocab_lessons.WORDS_PER_LESSON)
+
+
 class SessionLogBody(BaseModel):
     srs_min: float = Field(ge=0)
     input_min: float = Field(ge=0)
@@ -192,7 +197,7 @@ async def item_detail(item_type: str, item_id: str, request: Request):
         if row is None:
             raise HTTPException(404, "no such vocab item")
         return {"item_type": "vocab", "expression": row["expression"],
-                "reading": row["reading"], "meaning": row["meaning"],
+                "reading": row["reading"], "meaning": vocab_lessons.study_meaning(row),
                 "romaji": kana_to_romaji(row["reading"]),
                 "jlpt_level": row["jlpt_level"],
                 "pitch_accent": pitch_accent(row["expression"]),
@@ -495,6 +500,20 @@ def _visible_task(conn, task_id):
     if not row:
         raise HTTPException(404, "no such scenario")
     return dict(row)
+
+
+@router.get("/lessons/deck")
+async def deck_lesson(request: Request, level: int = Query(ge=1, le=5)):
+    return vocab_lessons.plan_deck(request.app.state.conn, level)
+
+
+@router.post("/lessons/deck/complete")
+async def deck_complete(body: DeckSelection, request: Request):
+    try:
+        vocab_lessons.complete_deck(request.app.state.conn, body.level, body.target_ids)
+    except ValueError as error:
+        raise HTTPException(422, str(error))
+    return {"ok": True}
 
 
 @router.post("/lessons/vocab/complete")
