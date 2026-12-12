@@ -25,13 +25,18 @@
       <h3 lang="ja">{word.expression}</h3>
       {#if word.reading !== word.expression}<span lang="ja" class="reading">{word.reading}</span>{/if}
       <p class="meaning">{word.meaning}</p>
-      <div class="example">
-        <p class="japanese-line"><JapaneseText text={word.example} /></p>
-        <p>{word.translation}</p>
-        <button disabled={settings.audioPlaying} onclick={() => playAudio(settings, word.example)}>Listen to example</button>
-      </div>
+      {#if word.example}
+        <div class="example">
+          <p class="japanese-line"><JapaneseText text={word.example} /></p>
+          <p>{word.translation}</p>
+          <button disabled={settings.audioPlaying} onclick={() => playAudio(settings, word.example)}>Listen to example</button>
+        </div>
+      {:else}
+        <button disabled={settings.audioPlaying} onclick={() => playAudio(settings, word.reading)}>Listen to word</button>
+      {/if}
     </article>
-    <p class="chalk-note">Say the example aloud, then try it with one detail changed.</p>
+    <p class="chalk-note">{word.example ? 'Say the example aloud, then try it with one detail changed.'
+      : 'Say the word aloud, then try using it in a sentence about your day.'}</p>
     {#if failed}<p role="alert" class="error">Could not save these words. Try again.</p>{/if}
     <div class="inline-actions">
       {#if index > 0}<button disabled={busy} onclick={() => step(-1)}>Back</button>{/if}

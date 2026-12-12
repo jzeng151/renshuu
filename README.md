@@ -107,6 +107,14 @@ meal, changing trains, checking into a hotel or describing a lost wallet.
 
 ## Practice between sessions
 
+- **Reviews → Learn deck words**: choose N5–N1 for up to three entries at a
+  time. Listen to each reading, use the word in your own sentence, then choose
+  **Add to reviews** and **Practice recall**. The next batch skips words that
+  already have recall cards. Previewing alone changes nothing. This activity
+  leaves scenario terms for their lessons and skips entries with missing or
+  multiple readings, marked affixes and variant lists. Color words distinguish
+  nouns from adjectives. Other duplicate English prompts are held back until
+  they have distinguishing cues. Deck cards have no authored examples.
 - **Grammar → Practice in context**: choose the best fit for a situation,
   compare alternatives and retry. The ten exercises cover the four conditionals
   and six intermediate patterns. Answers here do not mark a pattern as known.

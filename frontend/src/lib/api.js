@@ -114,6 +114,10 @@ export const getSessionPlan = (minutes = 40, taskId = null) => {
 /** @typedef {{task_id: number, target_ids: number[]}} LessonSelection */
 /** @param {LessonSelection} selection */
 export const completeVocab = (selection) => j('POST', '/api/lessons/vocab/complete', selection)
+/** @param {number} level */
+export const getDeckLesson = (level) => j('GET', `/api/lessons/deck?level=${level}`)
+/** @param {number} level @param {number[]} ids */
+export const completeDeck = (level, ids) => j('POST', '/api/lessons/deck/complete', { level, target_ids: ids })
 /** @param {LessonSelection|null} [selection] */
 export const generateInput = (selection = null) => j('POST', '/api/session/input', selection)
 export const logSession = (mins) => j('POST', '/api/session/log', mins)
