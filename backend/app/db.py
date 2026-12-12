@@ -66,6 +66,10 @@ CREATE TABLE IF NOT EXISTS attempts(
   transcript_json TEXT NOT NULL DEFAULT '[]',
   target_item_ids TEXT NOT NULL DEFAULT '[]'
 );
+CREATE TABLE IF NOT EXISTS conversation_outcomes(
+  attempt_id INTEGER PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
+  outcome TEXT NOT NULL CHECK(outcome IN ('independent','with_help','not_yet'))
+);
 CREATE TABLE IF NOT EXISTS error_records(
   id INTEGER PRIMARY KEY,
   attempt_id INTEGER NOT NULL REFERENCES attempts(id),

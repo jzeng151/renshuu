@@ -414,6 +414,7 @@ async def conversation_start(body: ConversationStartBody, request: Request):
     cid = convo.attempt_id
     request.app.state.conversations[cid] = convo
     return {"conversation_id": cid, "opening": convo.task["opening"],
+            "goal": LESSONS.get(convo.task["title"], {}).get("goal"),
             "opening_romaji": romanize(convo.task["opening"]),
             "register": convo.task["register"], "known_words": len(convo.known)}
 
