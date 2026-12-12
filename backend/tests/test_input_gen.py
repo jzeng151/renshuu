@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import httpx
 import pytest
 from app.db import connect, init_db
@@ -56,3 +57,21 @@ async def test_retries_then_best_effort(conn, anyio_backend):
     bad = "量子力学は難解な学問体系である。"
     r = await generate_passage(conn, _llm([bad, bad, bad]), min_known=3)
     assert r["passes"] is False and r["text"] == bad
+
+
+@pytest.mark.anyio
+async def test_lesson_targets_are_required_and_allowed_only_for_this_passage(conn):
+    _seed_known(conn, WORDS)
+    prompts = []
+    replies = iter(["水を飲みます。", "コンビニで水を飲みます。"])
+
+    async def chat(messages):
+        prompts.append(messages[-1]["content"])
+        return next(replies)
+
+    r = await generate_passage(conn, SimpleNamespace(chat=chat), min_known=3,
+                               targets=["コンビニ"], topic="買い物")
+    assert r["passes"] and r["text"] == "コンビニで水を飲みます。"
+    assert len(prompts) == 2 and all("コンビニ" in p and "買い物" in p for p in prompts)
+    plain = await generate_passage(conn, _llm([r["text"]] * 3), min_known=3)
+    assert not plain["passes"]

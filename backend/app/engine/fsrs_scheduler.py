@@ -55,11 +55,19 @@ def review_item(conn, item_type, item_id, direction, rating, now=None, request_i
     return result
 
 
-def due_items(conn, limit=50, now=None):
+def due_items(conn, limit=50, now=None, *, recall=()):
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
+    # Session recall comes before the regular backlog, but never pull a card
+    # forward from the future. Preserve the indexed order for ordinary reviews.
+    priority = ""
+    if recall:
+        marks = ",".join("?" for _ in recall)
+        priority = ("CASE WHEN item_type='vocab' AND direction='production'"
+                    f" AND item_id IN ({marks}) THEN 0 ELSE 1 END, ")
     rows = conn.execute(
         "SELECT item_type, item_id, direction, due, state FROM knowledge_state"
-        " WHERE due <= ? ORDER BY due LIMIT ?", (now.isoformat(), limit)).fetchall()
+        f" WHERE due <= ? ORDER BY {priority}due, id LIMIT ?",
+        (now.isoformat(), *map(str, recall), limit)).fetchall()
     return [dict(r) for r in rows]
