@@ -1,6 +1,7 @@
 <script>
   import { getContext, onDestroy } from 'svelte'
   import JapaneseText from './JapaneseText.svelte'
+  import OutcomeCheck from './OutcomeCheck.svelte'
   import { getConversationTasks, startConversation, sendTurn, finishConversation,
            playAudio, stopAudio, transcribe, postMetrics, gradeAttempt, acceptError } from './api.js'
   const settings = getContext('readingAids')
@@ -10,9 +11,15 @@
   let tasks = $state([]), convo = $state(null), log = $state([]), draft = $state('')
   let busy = $state(false), done = $state(false), loadFailed = $state(false)
   let endFailed = $state(false)
-  let rec = $state(null), recording = $state(false), transcribing = $state(false), segments = $state([]),
-      feedback = $state(null)
+  let rec = $state(null), recording = $state(false), transcribing = $state(false)
+  /** @type {Awaited<ReturnType<typeof transcribe>>['words'][]} */
+  let segments = $state([])
+  /** @type {{metrics: Awaited<ReturnType<typeof postMetrics>>,
+   *          grade: Awaited<ReturnType<typeof gradeAttempt>>, attemptId: number | null} | null} */
+  let feedback = $state(null)
   let starting = $state(false)
+  let hasReply = false
+  let goal = $state('')
   let held = false, mediaStream = null, asrController = null, destroyed = false
   async function load() {
     try {
@@ -24,9 +31,12 @@
   }
   async function begin(id, target_items = [], target_ids = []) {
     try {
-      convo = await startConversation(id, target_items, target_ids)
-      log = [{ who: 'partner', text: convo.opening }]
-      if (convo.known_words < 50) {
+      const started = await startConversation(id, target_items, target_ids)
+      convo = started
+      goal = started.goal ?? ''
+      hasReply = false
+      log = [{ who: 'partner', text: started.opening }]
+      if (started.known_words < 50) {
         log = [{ who: 'partner', text: '単語の勉強がまだ少ないみたい。先にPlacementをやってみて。' },
                ...log]
       }
@@ -45,6 +55,7 @@
       draft = ''
       log = [...log, { who: 'me', text }]
       const reply = await sendTurn(convo.conversation_id, text)
+      hasReply = true
       log = [...log, { who: 'partner', text: reply.text }]
       speak(reply.text)
     } catch (e) {
@@ -127,12 +138,15 @@
     playAudio(settings, text)
   }
   async function end() {
+    if (busy) return false
+    busy = true
     const cid = convo.conversation_id
     let fin
     try {
       fin = await finishConversation(cid)
     } catch (e) {
       endFailed = true
+      busy = false
       convo = null; segments = []
       return false
     }
@@ -142,7 +156,8 @@
     }
     let grade = null
     try { grade = await gradeAttempt(fin.attempt_id) } catch (e) { grade = null }
-    feedback = { metrics, grade }
+    feedback = { metrics, grade, attemptId: hasReply ? fin.attempt_id : null }
+    busy = false
     if (!destroyed) phase = 'feedback'
     done = true; convo = null; segments = []
     return true
@@ -187,6 +202,9 @@
 </script>
 
 <section class:embedded class="conversation-view">
+  {#if !embedded && goal && (convo || feedback?.attemptId)}
+    <p class="goal">{goal}</p>
+  {/if}
   {#if convo}
     <div class="conversation-log" aria-live="polite">
       {#each log as m}
@@ -224,6 +242,9 @@
         <p class="error"><JapaneseText text="会話を保存できませんでした。サーバーに届いていません。" /></p>
       {/if}
       {#if feedback}
+        {#if feedback.attemptId}
+          <OutcomeCheck attemptId={feedback.attemptId} bind:phase />
+        {/if}
         {#if feedback.grade}
           {#if feedback.grade.errors.length === 0}<p><JapaneseText text="間違いは見つかりませんでした。" /></p>{/if}
           {#each feedback.grade.errors as err}

@@ -1,6 +1,6 @@
 <script>
   import { getContext } from 'svelte'
-  import { getDashboard } from './api.js'
+  import { getDashboard, getOutcomes } from './api.js'
 
   const navigate = getContext('navigate')
   const metrics = [
@@ -19,6 +19,9 @@
   ]
 
   let d = $state(null), loadFailed = $state(false)
+  /** @type {{task_id: number, title: string, independent: number, with_help: number, not_yet: number}[] | null} */
+  let outcomes = $state(null)
+  let outcomesFailed = $state(false)
   let activeMetric = $state('morae_per_min')
   const latest = $derived(d?.fluency?.at(-1) ?? null)
   const selectedMetric = $derived(metrics.find((metric) => metric.key === activeMetric))
@@ -32,6 +35,12 @@
   async function load() {
     try { d = await getDashboard(); loadFailed = false }
     catch (e) { loadFailed = true }
+  }
+
+  async function loadOutcomes() {
+    outcomesFailed = false
+    try { outcomes = await getOutcomes() }
+    catch { outcomesFailed = true }
   }
 
   function chartData(series, key) {
@@ -89,6 +98,7 @@
   const percent = (value, total) => total ? Math.max(0, (value / total) * 100) : 0
   const progress = (value, total) => Math.min(100, percent(value, total))
   load()
+  loadOutcomes()
 </script>
 
 {#if loadFailed}
@@ -261,5 +271,35 @@
         </dl>
       </section>
     </div>
+
+    <section class="dashboard-section" aria-labelledby="self-checks-title">
+      <div class="dashboard-section-heading">
+        <div>
+          <h2 id="self-checks-title">Conversation self-checks</h2>
+          <p>Your own answers by scenario, not grades. Each conversation counts once.</p>
+        </div>
+      </div>
+      {#if outcomesFailed}
+        <p class="error" role="alert">Could not load self-checks. <button onclick={loadOutcomes}>Retry</button></p>
+      {:else if !outcomes}
+        <p role="status">Loading self-checks…</p>
+      {:else if !outcomes.length}
+        <p class="chalk-note">After a conversation, answer the optional self-check to see it here.</p>
+      {:else}
+        <div class="table-scroll">
+          <table aria-labelledby="self-checks-title">
+            <thead><tr><th>Scenario</th><th>Without help</th><th>With help</th><th>Not yet</th></tr></thead>
+            <tbody>
+              {#each outcomes as row (row.task_id)}
+                <tr>
+                  <th scope="row" lang="ja">{row.title}</th>
+                  <td>{row.independent}</td><td>{row.with_help}</td><td>{row.not_yet}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </section>
   </div>
 {/if}
