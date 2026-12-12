@@ -97,8 +97,8 @@ conversation partner's lines are not frozen and may be revised.
 
 Real, in the repository: 8,034 imported vocabulary entries across N5-N1;
 2,211 kanji with meanings, readings, and stroke counts; 253 krad components;
-6,702 KanjiVG stroke-order SVGs; six authored conversation scenarios with personas
-and fallback lines; 36 scenario expressions (32 supplemental entries);
+6,702 KanjiVG stroke-order SVGs; ten authored conversation scenarios with personas
+and fallback lines; 60 scenario expressions (44 supplemental entries);
 24 seeded N5/N4 grammar groups and six N3 practice notes; a 20-transcript grader eval
 set with planted errors.
 

@@ -78,6 +78,23 @@ async def test_llm_unavailable_falls_back_immediately(tmp_path):
 
 
 @pytest.mark.anyio
+async def test_offline_restaurant_supports_the_card_payment_goal(tmp_path):
+    conn = make_conn(tmp_path)
+    task_id = conn.execute("SELECT id FROM conversation_tasks WHERE title='レストランで注文する'").fetchone()[0]
+
+    def offline(request):
+        raise httpx.ConnectError('offline')
+
+    llm = LLMClient(base_url='http://test', transport=httpx.MockTransport(offline))
+    convo = Conversation(conn, task_id, llm)
+    for line in ('今日のおすすめは何ですか。', '焼き魚定食をお願いします。',
+                 'ご飯は少なめにしてください。', 'お会計をお願いします。'):
+        assert (await convo.turn(line))['fallback']
+    reply = await convo.turn('クレジットカードは使えますか。')
+    assert 'カード' in reply['text'] and '別々' not in reply['text']
+
+
+@pytest.mark.anyio
 async def test_think_blocks_stripped(tmp_path):
     conn = make_conn(tmp_path)
     seed_known(conn, ["映画", "見る", "好き"])
