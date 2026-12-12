@@ -19,7 +19,8 @@
     revealed = false
     try {
       queue = await getDue(20, recall)
-      requestId = current ? crypto.randomUUID() : null
+      // getRandomValues also works on a phone using the local HTTP server.
+      requestId = current ? crypto.getRandomValues(new Uint32Array(4)).join('-') : null
       detail = null
       if (current) {
         try { detail = await getItemDetail(current.item_type, current.item_id) }

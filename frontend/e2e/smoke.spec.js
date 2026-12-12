@@ -95,6 +95,8 @@ test('kanji stroke order draws visible paths in sequence', async ({ page }) => {
 })
 
 test('review retry reuses its idempotency key', async ({ page }) => {
+  // On a phone accessing the app over LAN HTTP, only getRandomValues is available.
+  await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
   let answered = false
   const requests = []
   await page.route('**/api/reviews/due?limit=20', (route) => route.fulfill({ json: answered ? [] : [{
@@ -111,6 +113,7 @@ test('review retry reuses its idempotency key', async ({ page }) => {
   })
   await page.goto('/')
   await selectTab(page, 'Reviews')
+  await expect(page.getByRole('button', { name: '答えを見る' })).toBeVisible()
   await page.getByRole('button', { name: '答えを見る' }).click()
   await page.getByRole('button', { name: 'できた' }).click()
   // JapaneseText renders both the annotated text and a screen-reader copy.
