@@ -105,6 +105,12 @@ Already-studied words fill any remaining practice slots. After both sets,
 the session revisits that scenario's upcoming recall cards. Try ordering a
 meal, changing trains, checking into a hotel or describing a lost wallet.
 
+## Practice between sessions
+
+- **Grammar → Practice in context**: choose the best fit for a situation,
+  compare alternatives and retry. The ten exercises cover the four conditionals
+  and six intermediate patterns. Answers here do not mark a pattern as known.
+
 This is a starter curriculum, not a complete course. Level labels are study
 guidance, not official lists.
 

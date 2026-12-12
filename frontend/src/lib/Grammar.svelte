@@ -1,8 +1,9 @@
 <script>
   import JapaneseText from './JapaneseText.svelte'
+  import GrammarPractice from './GrammarPractice.svelte'
   import { getGrammar, addGrammar, postGrammarChecklist } from './api.js'
   let points = $state([]), loadFailed = $state(false)
-  let mode = $state('list')  // list | checklist
+  let mode = $state('list')  // list | checklist | practice
   let checked = $state({})
   let draft = $state({ pattern: '', jlpt_level: 3, explanation: '', examples: '' })
   let saved = $state(null)
@@ -33,7 +34,14 @@
   load()
 </script>
 
-{#if loadFailed}
+{#if mode === 'list'}
+  {#if saved && !loadFailed}<p>{saved}</p>{/if}
+  <button class="primary" onclick={() => (mode = 'practice')}>Practice in context</button>
+{/if}
+
+{#if mode === 'practice'}
+  <GrammarPractice onexit={() => (mode = 'list')} />
+{:else if loadFailed}
   <p>Could not reach the backend. <button onclick={load}>Retry</button></p>
 {:else if mode === 'checklist'}
   <h2>Grammar I already know</h2>
@@ -46,7 +54,6 @@
   {/each}
   <button onclick={submitChecklist}>Save checklist</button>
 {:else}
-  {#if saved}<p>{saved}</p>{/if}
   <button onclick={() => (mode = 'checklist')}>First-run checklist</button>
   <h2>Grammar points</h2>
   {#each points as p}
