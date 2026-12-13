@@ -1,9 +1,10 @@
+import httpx
 from fastapi.testclient import TestClient
 
 from app.db import connect, init_db
 from app.engine.scenarios import RETELL_TITLE
 from app.main import create_app
-
+from app.speech.llm import LLMClient
 
 ORIGINAL = ("週末の予定", "好きな食べ物", "コンビニで買い物", "道を聞く", "会議の日程調整", "電話の取り次ぎ")
 NEW_LESSONS = {
@@ -19,7 +20,6 @@ def test_restart_adds_playable_lessons_without_replacing_old_tasks_or_attempts(t
     monkeypatch.setenv("APP_DB", str(path))
     conn = connect(path)
     init_db(conn)
-    # Original IDs 1–6, hidden retell at 7, plus a learner's own task.
     conn.executemany(
         "INSERT INTO conversation_tasks(id,title,register,task_type,persona,opening,fallback_lines,hidden)"
         " VALUES (?,?,'polite','info_gap','custom persona','custom opening','[]',?)",
@@ -50,7 +50,10 @@ def test_restart_adds_playable_lessons_without_replacing_old_tasks_or_attempts(t
                 client.post('/api/lessons/vocab/complete', json={
                     'task_id': task_id, 'target_ids': target_ids}).raise_for_status()
 
-    app = create_app()
+    def offline(request):
+        raise httpx.ConnectError('offline')
+
+    app = create_app(llm=LLMClient(transport=httpx.MockTransport(offline)))
     with TestClient(app) as client:
         assert sorted(client.get('/api/conversation/tasks').json(), key=lambda t: t['id']) == sorted(
             tasks, key=lambda t: t['id'])
@@ -59,6 +62,10 @@ def test_restart_adds_playable_lessons_without_replacing_old_tasks_or_attempts(t
         assert conn.execute("SELECT * FROM attempts ORDER BY id").fetchall() == attempts
         assert conn.execute("SELECT COUNT(*) FROM conversation_tasks WHERE hidden=1").fetchone()[0] == 1
         assert client.get('/api/items/vocab/1').json()['meaning'] == 'my ticket'
+        start = client.post('/api/conversation/start', json={'task_id': ids['自由練習']}).json()
+        cid = start['conversation_id']
+        reply = client.post(f'/api/conversation/{cid}/turn', json={'text': 'こんにちは'}).json()
+        assert reply['fallback'] and reply['text'].strip()
         for title in NEW_LESSONS:
             plan = client.get('/api/session/plan', params={'task_id': ids[title]}).json()
             assert plan['lesson']['words'] == []
