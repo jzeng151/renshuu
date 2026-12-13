@@ -181,6 +181,11 @@ correction cases, of which 12 contain a planted error and 12 are error-free, plu
 - This is a small, locally authored test set; differences of one or two cases
   are not conclusive. It does not score naturalness or teaching quality.
 
+`japanese_benchmark.py` exits with status `2` if any case request failed, even
+when you reopen a completed report. Status `0` means the requests succeeded,
+not that every answer was correct. Resuming skips recorded cases. Use a new
+`--output` path to run them again.
+
 ## Check and test
 
 ```text

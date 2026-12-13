@@ -1,12 +1,15 @@
-"""Check measurement failure modes; these tests do not call an LLM."""
-
 import json
 
 import pytest
 
+from scripts import japanese_benchmark
 from scripts.japanese_benchmark import (
-    app_prompts, build_messages, describe_conversation, match_errors,
-    score_correction, summarize,
+    app_prompts,
+    build_messages,
+    describe_conversation,
+    match_errors,
+    score_correction,
+    summarize,
 )
 
 
@@ -20,6 +23,25 @@ def prediction(learner="高いでした", correction="高かったです", kind=
 
 def output(errors, register_ok=True):
     return json.dumps({"errors": errors, "register_ok": register_ok}, ensure_ascii=False)
+
+
+@pytest.mark.parametrize(('failure', 'status'), [(None, 0), ('connection lost', 2)])
+def test_resuming_completed_cases_preserves_exit_status_without_retry(tmp_path, monkeypatch, failure, status):
+    path = tmp_path / 'report.json'
+    args = ['--model', 'test', '--section', 'conversation', '--limit', '1', '--output', str(path)]
+    replies = iter([None, failure])
+
+    def post(*_):
+        error = next(replies)
+        return {'error': error, 'wall_seconds': 0.25,
+                'response': None if error else {'done': True, 'message': {'content': 'はい。'}}}
+
+    monkeypatch.setattr(japanese_benchmark, 'post_json', post)
+    assert japanese_benchmark.main(args) == status
+    saved = path.read_bytes()
+    assert json.loads(saved)['summary']['request_failures'] == int(failure is not None)
+    assert japanese_benchmark.main(args) == status
+    assert path.read_bytes() == saved
 
 
 def test_correction_requires_type_mention_and_correct_replacement():
@@ -70,7 +92,6 @@ def test_extra_or_duplicate_flags_do_not_receive_duplicate_credit():
 
 
 def test_matching_handles_overlapping_accepted_alternatives():
-    # A greedy matcher would give the broad expectation the only narrow match.
     expectations = [expected(pattern="高かった|安かった"), expected(pattern="高かった")]
     predictions = [prediction(correction="高かった"), prediction(correction="安かった")]
     assert len(match_errors(expectations, predictions)) == 2
