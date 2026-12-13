@@ -101,7 +101,7 @@ def plan_deck(conn, level):
 
 def practice_targets(conn, lesson, new_words):
     # Fill an incomplete batch with upcoming recall cards from the same scene.
-    targets = [{"id": w["id"], "expression": w["expression"]} for w in new_words]
+    targets = [{k: w[k] for k in ("id", "expression", "reading")} for w in new_words]
     remaining = WORDS_PER_LESSON - len(targets)
     if not remaining:
         return targets
@@ -111,9 +111,11 @@ def practice_targets(conn, lesson, new_words):
         return targets
     marks = ",".join("?" for _ in ids)
     targets.extend(dict(row) for row in conn.execute(
-        "SELECT v.id, v.expression FROM knowledge_state k"
+        "SELECT v.id, v.expression, v.reading FROM knowledge_state k"
         " JOIN vocab_items v ON v.id=CAST(k.item_id AS INTEGER)"
         " WHERE k.item_type='vocab' AND k.direction='production'"
+        " AND EXISTS (SELECT 1 FROM knowledge_state r WHERE r.item_type='vocab'"
+        " AND r.item_id=k.item_id AND r.direction='recognition')"
         f" AND k.item_id IN ({marks}) ORDER BY k.due,k.id LIMIT ?",
         (*ids, remaining)))
     return targets

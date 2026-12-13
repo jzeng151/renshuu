@@ -760,7 +760,7 @@ a { color: var(--yellow); }
   .header-nav button { min-width: 44px; padding-inline: 4px; font-size: 0.78rem; }
   .settings-panel { width: 100%; }
   .lesson-goals li button { display: flex; justify-content: center; font-size: 0.8rem; }
-  .lesson-goals li button > span,
+  .lesson-goals li button > span:first-child,
   .lesson-goals li button > b { display: none; }
   .review-orbit { width: 290px; max-width: 96%; }
   .review-card h1 { font-size: 3rem; }

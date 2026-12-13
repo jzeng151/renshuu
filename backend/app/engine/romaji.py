@@ -1,5 +1,5 @@
 import re
-from app.engine.morphology import analyze
+from app.engine.morphology import reading_tokens
 
 # Hepburn consonants (shi/chi/tsu/fu/ji), but long vowels stay written out as
 # spelled (きょう -> kyou, not kyō): the source is UniDic's `kana` field, which
@@ -103,10 +103,10 @@ def _peek(s, i):
     return _TABLE.get(s[i:i + 2]) or _TABLE.get(s[i], "")
 
 
-def romanize(text):
+def romanize(text, readings=None):
     out, at = "", 0
     for m in _JA_RUN.finditer(text):
-        for piece in (text[at:m.start()], _romanize_ja(m.group())):
+        for piece in (text[at:m.start()], _romanize_ja(m.group(), readings)):
             if not piece:
                 continue
             if out and out[-1].isalnum() and piece[0].isalnum():
@@ -117,12 +117,12 @@ def romanize(text):
     return re.sub(r" +", " ", out).replace("/ ", "/").strip()
 
 
-def _romanize_ja(text):
+def _romanize_ja(text, readings):
     # Word boundaries come from morphology, but the romaji is produced from the
     # joined reading: UniDic splits ません into ませ+ん and やって into やっ+て, and
     # romanizing those pieces separately would strip the sokuon and orphan the n.
     parts, prev_pos1, attach_next = [], None, False
-    for t in analyze(text):
+    for t in reading_tokens(text, readings):
         # kana is empty for latin, digits and punctuation; the surface is
         # already readable there, so fall back to it.
         kana = _kata_to_hira(t["kana"] or t["surface"])

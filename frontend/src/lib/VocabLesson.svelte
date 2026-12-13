@@ -27,7 +27,7 @@
       <p class="meaning">{word.meaning}</p>
       {#if word.example}
         <div class="example">
-          <p class="japanese-line"><JapaneseText text={word.example} /></p>
+          <p class="japanese-line"><JapaneseText text={word.example} vocabIds={[word.id]} /></p>
           <p>{word.translation}</p>
           <button disabled={settings.audioPlaying} onclick={() => playAudio(settings, word.example)}>Listen to example</button>
         </div>

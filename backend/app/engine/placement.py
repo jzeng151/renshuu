@@ -1,5 +1,6 @@
 import json
 import random
+import re
 from datetime import datetime, timedelta, timezone
 from fsrs import Card, State
 from app.engine.fsrs_scheduler import save_card
@@ -15,16 +16,17 @@ MAX_PSEUDO_CLAIMS = 2
 HIGH_RATIO = 0.85
 LOW_RATIO = 0.15
 SEED_STABILITY_DAYS = 30.0
+KANA = re.compile(r"[ぁ-ゖァ-ヺー]+")
 
 
 def _eligible_rows(conn, level):
-    return conn.execute(
+    rows = conn.execute(
         "SELECT id, reading, meaning FROM vocab_items v"
         " WHERE jlpt_level=? AND supplemental=0"
-        " AND reading NOT LIKE '%～%' AND expression NOT LIKE '%～%'"
-        " AND reading NOT LIKE '%;%' AND expression NOT LIKE '%;%'"
+        " AND expression NOT GLOB '*[;～〜]*'"
         " AND (SELECT COUNT(*) FROM vocab_items h WHERE h.reading=v.reading)=1",
-        (level,)).fetchall()
+        (level,))
+    return [r for r in rows if KANA.fullmatch(r["reading"])]
 
 
 def _choices(correct, meanings, rng):
@@ -109,12 +111,14 @@ def _band(score):
 
 
 def _next_index(items):
+    # Keep indices stable when resuming a sample drawn before kana validation.
     for index, item in enumerate(items):
-        if item["phase"] == "base" and item["answer"] is None:
+        if item["phase"] == "base" and item["answer"] is None and KANA.fullmatch(item["reading"]):
             return index
     for level in (5, 4, 3, 2, 1):
         reserve = [(i, it) for i, it in enumerate(items)
-                   if it["level"] == level and it["phase"] == "reserve" and it["answer"] is None]
+                   if it["level"] == level and it["phase"] == "reserve" and it["answer"] is None
+                   and KANA.fullmatch(it["reading"])]
         if not reserve:
             continue
         remaining = len(reserve)

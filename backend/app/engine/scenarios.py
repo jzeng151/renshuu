@@ -1,3 +1,6 @@
+RESTAURANT = "レストランで注文する"
+CARD_REPLY = "はい、クレジットカードが使えます。こちらにタッチしてください。"
+
 SCENARIOS = [
     dict(title="週末の予定", register="casual", task_type="info_gap",
          persona="あなたは学習者の友達です。タメ口で短く話します。",
@@ -23,12 +26,12 @@ SCENARIOS = [
          persona="あなたは会社に電話をかけてきた取引先です。ビジネス敬語で短く話します。",
          opening="恐れ入ります、田中様はいらっしゃいますでしょうか。",
          fallback_lines=["さようでございますか。", "では、伝言をお願いできますでしょうか。", "ありがとうございます。"]),
-    dict(title="レストランで注文する", register="polite", task_type="transaction",
+    dict(title=RESTAURANT, register="polite", task_type="transaction",
          persona="あなたは和食レストランの店員です。おすすめを紹介し、注文や支払いの希望を一つずつ丁寧に聞きます。",
          opening="ご注文はお決まりですか。",
          fallback_lines=["今日は焼き魚定食がおすすめです。", "ご飯の量は普通でよろしいですか。",
                          "かしこまりました。ご飯は少なめにしますね。", "お支払いはどうなさいますか。",
-                         "はい、クレジットカードが使えます。こちらにタッチしてください。", "ありがとうございました。"]),
+                         CARD_REPLY, "ありがとうございました。"]),
     dict(title="駅で乗り換えを聞く", register="polite", task_type="info_gap",
          persona="あなたは駅員です。行き先を確認し、乗り場や乗り換えを短く丁寧に案内します。",
          opening="はい、何かお困りですか。",
@@ -51,6 +54,17 @@ SCENARIOS = [
 
 
 RETELL_TITLE = "4/3/2リテリング"
+
+
+def scripted_reply(title, lines, turn, user_text):
+    # Splitting the bill is optional and can shift the card question by a turn.
+    # Leave a learner's own replacement script alone.
+    if title == RESTAURANT and CARD_REPLY in lines:
+        if '別々' in user_text or 'べつべつ' in user_text:
+            return 'はい、別々にお支払いいただけます。'
+        if 'カード' in user_text:
+            return CARD_REPLY
+    return lines[turn % len(lines)]
 
 
 def seed_retell_task(conn):
