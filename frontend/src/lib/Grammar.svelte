@@ -1,6 +1,7 @@
 <script>
   import JapaneseText from './JapaneseText.svelte'
   import GrammarPractice from './GrammarPractice.svelte'
+  import Gloss from './Gloss.svelte'
   import { getGrammar, addGrammar, postGrammarChecklist } from './api.js'
   let points = $state([]), loadFailed = $state(false)
   let mode = $state('list')  // list | checklist | practice
@@ -59,7 +60,7 @@
   {#each points as p}
     <details>
       <summary><JapaneseText text={p.pattern} /> (N{p.jlpt_level})</summary>
-      <p>{p.explanation}</p>
+      <p><Gloss text={p.explanation} /></p>
       {#each p.examples as ex}
         <p><JapaneseText text={ex} /></p>
       {/each}

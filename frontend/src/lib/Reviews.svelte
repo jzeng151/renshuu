@@ -1,6 +1,7 @@
 <script>
   import { getContext, onDestroy } from 'svelte'
   import JapaneseText from './JapaneseText.svelte'
+  import Gloss from './Gloss.svelte'
   import { getDue, answerReview, getItemDetail, playAudio, stopAudio } from './api.js'
   const settings = getContext('readingAids')
   /** @type {{embedded?: boolean, recall?: number[]}} */
@@ -99,7 +100,7 @@
         {:else if detail && current.item_type === 'grammar'}
           <h1><JapaneseText text={detail.pattern} center /></h1>
           {#if revealed}
-            <p>{detail.explanation}</p>
+            <p><Gloss text={detail.explanation} /></p>
             {#each detail.examples.slice(0, 1) as ex}
               <p><JapaneseText text={ex} center /></p>
             {/each}
