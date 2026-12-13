@@ -31,14 +31,20 @@ SIMPLIFY_PROMPT = ("次の返事を、とても簡単な言葉だけで言い直
                    "意味は同じままで、一文か二文で。返事だけを書いてください。\n\n{reply}")
 
 
+def _conversation_task(conn, task_id):
+    # Retell recordings share the attempts table, but have no dialogue script.
+    task = conn.execute("SELECT * FROM conversation_tasks WHERE id=? AND hidden=0",
+                        (task_id,)).fetchone()
+    if task is None:
+        raise KeyError(f"no conversation task {task_id}")
+    return task
+
+
 class Conversation:
     def __init__(self, conn, task_id, llm, target_items=None, target_ids=None):
         self.conn = conn
         self.llm = llm
-        self.task = conn.execute(
-            "SELECT * FROM conversation_tasks WHERE id=?", (task_id,)).fetchone()
-        if self.task is None:
-            raise KeyError(f"no conversation task {task_id}")
+        self.task = _conversation_task(conn, task_id)
         self.target_ids = list(target_ids or [])
         exprs = list(target_items or [])
         for tid in self.target_ids:
@@ -80,8 +86,7 @@ class Conversation:
             raise KeyError(f"no open attempt {attempt_id}")
         self = cls.__new__(cls)
         self.conn, self.llm = conn, llm
-        self.task = conn.execute("SELECT * FROM conversation_tasks WHERE id=?",
-                                 (row["task_id"],)).fetchone()
+        self.task = _conversation_task(conn, row["task_id"])
         self.target_ids = json.loads(row["target_item_ids"])
         exprs = []
         for tid in self.target_ids:

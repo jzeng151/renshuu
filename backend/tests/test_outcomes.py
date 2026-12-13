@@ -34,6 +34,23 @@ def rate(client, attempt_id, outcome):
     return client.put(f"/api/attempts/{attempt_id}/outcome", json={"outcome": outcome})
 
 
+def test_finish_can_be_retried_after_restart_without_reopening_the_attempt(open_client):
+    timestamp = 'SELECT finished_at FROM attempts WHERE id=?'
+    with open_client() as client:
+        task = client.get('/api/conversation/tasks').json()[0]
+        cid = attempt(client, task)
+        retell = client.post('/api/session/retell').json()['attempt_id']
+        finished = client.app.state.conn.execute(timestamp, (cid,)).fetchone()[0]
+    with open_client() as restarted:
+        assert restarted.post(f'/api/conversation/{cid}/finish').json() == {'attempt_id': cid}
+        assert restarted.post(f'/api/conversation/{cid}/turn', json={'text': 'はい'}).status_code == 404
+        assert restarted.app.state.conn.execute(timestamp, (cid,)).fetchone()[0] == finished
+        assert rate(restarted, cid, 'with_help').status_code == 200
+        assert restarted.get('/api/outcomes').json()[0]['with_help'] == 1
+        for invalid in (retell, 999999):
+            assert restarted.post(f'/api/conversation/{invalid}/finish').status_code == 404
+
+
 def test_only_latest_self_check_per_attempt_counts_after_restart(open_client):
     with open_client() as client:
         task = client.get("/api/conversation/tasks").json()[0]
@@ -48,6 +65,14 @@ def test_only_latest_self_check_per_attempt_counts_after_restart(open_client):
             {"task_id": task["id"], "title": task["title"],
              "independent": 1, "with_help": 1, "not_yet": 0},
         ]
+
+
+def test_retell_is_not_a_startable_or_resumable_conversation(open_client):
+    with open_client() as client:
+        task_id = client.get('/api/session/plan').json()['retell_task_id']
+        assert client.post('/api/conversation/start', json={'task_id': task_id}).status_code == 404
+        retell = client.post('/api/session/retell').json()['attempt_id']
+        assert client.post(f'/api/conversation/{retell}/turn', json={'text': 'はい'}).status_code == 404
 
 
 def test_only_finished_conversations_with_learner_speech_can_be_rated(open_client):

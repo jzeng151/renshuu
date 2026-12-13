@@ -55,6 +55,29 @@ test('an opening alone or a failed send does not prompt for a self-check', async
   }
 })
 
+test('a lost finish response can be retried for the same conversation', async ({ page }) => {
+  await start(page)
+  await page.getByLabel('返事を書く').fill('日曜はどう？')
+  await button(page, '送る').click()
+  await expect(page.locator('.conversation-turn').last()).toContainText('Scripted reply')
+  let attemptId = 0
+  await page.route('**/api/conversation/*/finish', async route => {
+    const completed = await route.fetch()
+    attemptId = (await completed.json()).attempt_id
+    await route.abort()
+  }, { times: 1 })
+  await button(page, '会話を終わる').click()
+  await expect(page.getByRole('alert')).toContainText('Could not confirm')
+  expect(attemptId).toBeGreaterThan(0)
+  await expect(page.getByRole('group', { name: 'Self-check' })).toHaveCount(0)
+  await expect(page.locator('.conversation-turn.learner')).toContainText('日曜はどう？')
+  await button(page, 'Retry finish').click()
+  const saved = page.waitForResponse(`**/api/attempts/${attemptId}/outcome`)
+  await button(page, 'With help').click()
+  expect((await saved).ok()).toBe(true)
+  await expect(button(page, 'With help')).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('the session can skip self-checks without revealing a correction or prompting on retell', async ({ page }) => {
   const correction = { id: 52, type: 'lexical', learner_form: '写真を作ります。',
     corrected_form: '写真を撮ります。', note: '撮るを使います。' }
@@ -96,4 +119,5 @@ test('self-check history can fail and retry without blocking other dashboard dat
   await history.getByRole('button', { name: 'Retry' }).click()
   await expect(history.getByRole('columnheader')).toHaveText(['Scenario', 'Without help', 'With help', 'Not yet'])
   await expect(history.getByRole('row', { name: /お弁当/ }).getByRole('cell')).toHaveText(['2', '3', '1'])
+  await expect(history.locator('tbody th rt').first()).toBeVisible()
 })

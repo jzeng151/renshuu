@@ -1,6 +1,7 @@
 <script>
   import { getContext } from 'svelte'
   import { getDashboard, getOutcomes } from './api.js'
+  import JapaneseText from './JapaneseText.svelte'
 
   const navigate = getContext('navigate')
   const metrics = [
@@ -292,7 +293,7 @@
             <tbody>
               {#each outcomes as row (row.task_id)}
                 <tr>
-                  <th scope="row" lang="ja">{row.title}</th>
+                  <th scope="row"><JapaneseText text={row.title} /></th>
                   <td>{row.independent}</td><td>{row.with_help}</td><td>{row.not_yet}</td>
                 </tr>
               {/each}
