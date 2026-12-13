@@ -1,8 +1,9 @@
 import json
 import logging
 import re
-from datetime import datetime, timezone
-from app.engine.coverage import known_lemma_set, check_coverage, CONVERSATION_MIN
+from datetime import UTC, datetime
+
+from app.engine.coverage import CONVERSATION_MIN, check_coverage, known_lemma_set
 from app.engine.morphology import content_lemmas
 from app.engine.scenarios import scripted_reply
 from app.speech.llm import LLMUnavailable
@@ -32,7 +33,6 @@ SIMPLIFY_PROMPT = ("次の返事を、とても簡単な言葉だけで言い直
 
 
 def _conversation_task(conn, task_id):
-    # Retell recordings share the attempts table, but have no dialogue script.
     task = conn.execute("SELECT * FROM conversation_tasks WHERE id=? AND hidden=0",
                         (task_id,)).fetchone()
     if task is None:
@@ -42,69 +42,44 @@ def _conversation_task(conn, task_id):
 
 class Conversation:
     def __init__(self, conn, task_id, llm, target_items=None, target_ids=None):
-        self.conn = conn
-        self.llm = llm
-        self.task = _conversation_task(conn, task_id)
-        self.target_ids = list(target_ids or [])
-        exprs = list(target_items or [])
-        for tid in self.target_ids:
-            row = conn.execute("SELECT expression FROM vocab_items WHERE id=?",
-                               (tid,)).fetchone()
-            if row and row["expression"] not in exprs:
-                exprs.append(row["expression"])
-        self.targets = exprs
-        self.known = known_lemma_set(conn)  # cached once per conversation
-        self.allowed_new = set()
-        for t in self.targets:
-            self.allowed_new |= content_lemmas(t)
-        self.messages = [
-            {"role": "system", "content": SYSTEM_TEMPLATE.format(
-                persona=self.task["persona"],
-                targets="、".join(self.targets) if self.targets else "(なし)",
-                register_label=REGISTER_LABELS[self.task["register"]])},
-            {"role": "assistant", "content": self.task["opening"]},
-        ]
+        ids = list(target_ids or [])
+        self._prepare(conn, task_id, llm, ids, target_items)
+        opening = {"role": "assistant", "content": self.task["opening"]}
+        self.messages.append(opening)
         cur = conn.execute(
             "INSERT INTO attempts(task_id, started_at, transcript_json, target_item_ids)"
             " VALUES (?,?,?,?)",
-            (task_id, datetime.now(timezone.utc).isoformat(),
-             json.dumps([{"role": "assistant", "content": self.task["opening"]}],
-                        ensure_ascii=False),
-             json.dumps(self.target_ids)))
+            (task_id, datetime.now(UTC).isoformat(),
+             json.dumps([opening], ensure_ascii=False), json.dumps(ids)))
         conn.commit()
         self.attempt_id = cur.lastrowid
 
+    def _prepare(self, conn, task_id, llm, ids, target_items=None):
+        self.conn, self.llm = conn, llm
+        self.task = _conversation_task(conn, task_id)
+        self.known = known_lemma_set(conn)
+        targets = dict.fromkeys(target_items or [])
+        for word_id in ids:
+            row = conn.execute("SELECT expression FROM vocab_items WHERE id=?", (word_id,)).fetchone()
+            if row:
+                targets[row["expression"]] = None
+        self.allowed_new = {lemma for word in targets for lemma in content_lemmas(word)}
+        prompt = SYSTEM_TEMPLATE.format(
+            persona=self.task["persona"],
+            targets="、".join(targets) or "(なし)",
+            register_label=REGISTER_LABELS[self.task["register"]])
+        self.messages = [{"role": "system", "content": prompt}]
+
     @classmethod
     def resume(cls, conn, attempt_id, llm):
-        # Conversation persistence across backend restarts (Plan 2 deferral):
-        # the transcript in attempts is the durable state; everything else is
-        # recomputable. Only open attempts resume; finished ones stay closed.
         row = conn.execute(
             "SELECT * FROM attempts WHERE id=? AND finished_at IS NULL",
             (attempt_id,)).fetchone()
         if row is None:
             raise KeyError(f"no open attempt {attempt_id}")
         self = cls.__new__(cls)
-        self.conn, self.llm = conn, llm
-        self.task = _conversation_task(conn, row["task_id"])
-        self.target_ids = json.loads(row["target_item_ids"])
-        exprs = []
-        for tid in self.target_ids:
-            v = conn.execute("SELECT expression FROM vocab_items WHERE id=?",
-                             (tid,)).fetchone()
-            if v:
-                exprs.append(v["expression"])
-        self.targets = exprs
-        self.known = known_lemma_set(conn)
-        self.allowed_new = set()
-        for t in self.targets:
-            self.allowed_new |= content_lemmas(t)
-        self.messages = [
-            {"role": "system", "content": SYSTEM_TEMPLATE.format(
-                persona=self.task["persona"],
-                targets="、".join(self.targets) if self.targets else "(なし)",
-                register_label=REGISTER_LABELS[self.task["register"]])},
-        ] + json.loads(row["transcript_json"])
+        self._prepare(conn, row["task_id"], llm, json.loads(row["target_item_ids"]))
+        self.messages.extend(json.loads(row["transcript_json"]))
         self.attempt_id = attempt_id
         return self
 
@@ -150,6 +125,6 @@ class Conversation:
 
     def finish(self):
         self.conn.execute("UPDATE attempts SET finished_at=? WHERE id=?",
-                          (datetime.now(timezone.utc).isoformat(), self.attempt_id))
+                          (datetime.now(UTC).isoformat(), self.attempt_id))
         self.conn.commit()
         return self.attempt_id

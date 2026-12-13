@@ -1,9 +1,11 @@
 import json
+
 import httpx
 import pytest
+
 from app.db import connect, init_db
-from app.engine.scenarios import seed_scenarios, SCENARIOS
 from app.engine.conversation import Conversation
+from app.engine.scenarios import SCENARIOS, seed_scenarios
 from app.speech.llm import LLMClient
 
 
@@ -121,8 +123,6 @@ async def test_three_sentence_replies_rejected(tmp_path):
 
 
 def test_target_items_reach_the_prompt(tmp_path):
-    # Expressions still drive the prompt; the column now stores ids only, so a
-    # caller passing bare expressions persists an empty id list by design.
     conn = make_conn(tmp_path)
     convo = Conversation(conn, task_id=1, llm=llm_returning("x"),
                          target_items=["映画", "楽しい"])
@@ -132,16 +132,19 @@ def test_target_items_reach_the_prompt(tmp_path):
     assert json.loads(row["target_item_ids"]) == []
 
 
-def test_target_ids_stored_and_expressions_prompted(tmp_path):
+def test_target_ids_keep_the_same_prompt_after_resume(tmp_path):
     conn = make_conn(tmp_path)
-    seed_known(conn, ["映画"])
-    vid = conn.execute("SELECT id FROM vocab_items LIMIT 1").fetchone()["id"]
-    convo = Conversation(conn, task_id=1, llm=llm_returning("x"), target_ids=[vid])
+    seed_known(conn, ["映画", "見る"])
+    ids = dict(conn.execute("SELECT expression, id FROM vocab_items"))
+    targets = [ids['見る'], ids['映画'], ids['見る']]
+    convo = Conversation(conn, task_id=1, llm=llm_returning("x"), target_ids=targets)
     stored = json.loads(conn.execute(
         "SELECT target_item_ids FROM attempts WHERE id=?",
         (convo.attempt_id,)).fetchone()["target_item_ids"])
-    assert stored == [vid]
-    assert "映画" in convo.messages[0]["content"]
+    assert stored == targets
+    assert "見る、映画" in convo.messages[0]["content"]
+    resumed = Conversation.resume(conn, convo.attempt_id, llm_returning("x"))
+    assert resumed.messages == convo.messages
 
 
 @pytest.mark.anyio

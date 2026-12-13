@@ -2,32 +2,33 @@ import json
 import os
 import sqlite3
 import tempfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from fsrs import Card
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
-from app.engine.fsrs_scheduler import review_item, due_items, save_card
-from app.engine.placement import _seeded_card
-from app.engine.kanji_order import next_lessons, projected_daily_reviews
-from app.engine import placement
+
+from app.engine import placement, vocab_lessons
+from app.engine.composer import pick_register, pick_task, select_targets
 from app.engine.conversation import Conversation
 from app.engine.fluency import aggregate_metrics
-from app.engine.grader import grade_attempt, accept_error
-from app.engine.settings import get_setting, local_date, set_setting
+from app.engine.fsrs_scheduler import due_count, due_items, review_item, save_card
 from app.engine.furigana import annotate, known_kanji_set
-from app.engine.known_set import known_vocab_ids
-from app.engine.morphology import pitch_accent
-from app.engine.romaji import kana_to_romaji, romanize
+from app.engine.grader import accept_error, grade_attempt
 from app.engine.input_gen import generate_passage
+from app.engine.kanji_order import next_lessons, projected_daily_reviews
+from app.engine.known_set import known_vocab_count, words_for_kanji
 from app.engine.lesson_content import LESSONS
-from app.engine import vocab_lessons
-from app.engine.composer import pick_register, pick_task, select_targets
+from app.engine.morphology import pitch_accent
+from app.engine.placement import _seeded_card
+from app.engine.romaji import kana_to_romaji, romanize
 from app.engine.scenarios import RETELL_TITLE
+from app.engine.settings import get_setting, local_date, set_setting
 from app.speech import asr
 from app.speech.llm import LLMUnavailable
 from app.speech.tts import TTSUnavailable
@@ -39,8 +40,6 @@ DEFAULT_KANJIVG_DIR = (Path(__file__).resolve().parents[3] / "data" / "sources"
 
 
 def _kanjivg_dir():
-    # Resolved per request, not at import time, so a test fixture's
-    # monkeypatch.setenv works even when this module is already imported.
     return Path(os.environ.get("KANJIVG_DIR", DEFAULT_KANJIVG_DIR))
 
 
@@ -73,7 +72,7 @@ class TurnBody(BaseModel):
 
 
 class MetricsBody(BaseModel):
-    segments: list[list[dict]]  # one word list per push-to-talk recording
+    segments: list[list[dict]]
 
 
 class AcceptBody(BaseModel):
@@ -128,15 +127,20 @@ class SessionLogBody(BaseModel):
     fluency_min: float = Field(ge=0)
 
 
+def _grammar_detail(row):
+    examples = json.loads(row["examples"])
+    return {"pattern": row["pattern"], "jlpt_level": row["jlpt_level"],
+            "explanation": row["explanation"], "examples": examples,
+            "pattern_romaji": romanize(row["pattern"]),
+            "examples_romaji": [romanize(example) for example in examples]}
+
+
 @router.get("/grammar")
 async def grammar_list(request: Request):
     rows = request.app.state.conn.execute(
         "SELECT id, pattern, jlpt_level, explanation, examples FROM grammar_points"
-        " ORDER BY jlpt_level DESC, id").fetchall()
-    return [{**dict(r), "examples": json.loads(r["examples"]),
-             "pattern_romaji": romanize(r["pattern"]),
-             "examples_romaji": [romanize(e) for e in json.loads(r["examples"])]}
-            for r in rows]
+        " ORDER BY jlpt_level DESC, id")
+    return [{"id": row["id"], **_grammar_detail(row)} for row in rows]
 
 
 @router.post("/grammar")
@@ -156,11 +160,8 @@ async def grammar_add(body: GrammarBody, request: Request):
 
 @router.post("/grammar/checklist")
 async def grammar_checklist(body: ChecklistBody, request: Request):
-    # First-run coarse placement (spec section 7): marking a group known seeds
-    # a Review-state card, same seeding shape as vocab placement. Replay-safe:
-    # an existing row for the item is left untouched.
     conn = request.app.state.conn
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     seeded = 0
     for gid in body.known_ids:
         if conn.execute("SELECT 1 FROM grammar_points WHERE id=?", (gid,)).fetchone() is None:
@@ -179,7 +180,8 @@ async def grammar_checklist(body: ChecklistBody, request: Request):
 @router.post("/furigana")
 async def furigana(body: FuriganaBody, request: Request):
     conn = request.app.state.conn
-    known = known_kanji_set(conn)
+    needs_known = 'unknown' in (body.furigana_mode, body.romaji_mode)
+    known = known_kanji_set(conn) if needs_known else set()
     readings = {}
     if body.vocab_ids:
         marks = ','.join('?' for _ in body.vocab_ids)
@@ -214,14 +216,8 @@ async def item_detail(item_type: str, item_id: str, request: Request):
         row = conn.execute("SELECT * FROM kanji_items WHERE kanji=?", (item_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "no such kanji")
-        known = known_vocab_ids(conn)
-        unlocked = [dict(r) for r in conn.execute(
-            "SELECT id, expression, reading, meaning FROM vocab_items"
-            " WHERE instr(expression, ?) > 0", (item_id,))
-            if str(r["id"]) in known][:10]
-        for u in unlocked:
-            u.pop("id")
-            u["romaji"] = kana_to_romaji(u["reading"])
+        unlocked = [{**word, "romaji": kana_to_romaji(word["reading"])}
+                    for word in words_for_kanji(conn, item_id)]
         on_readings = json.loads(row["on_readings"])
         kun_readings = json.loads(row["kun_readings"])
         return {"item_type": "kanji", "kanji": row["kanji"],
@@ -236,12 +232,7 @@ async def item_detail(item_type: str, item_id: str, request: Request):
         row = conn.execute("SELECT * FROM grammar_points WHERE id=?", (item_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "no such grammar point")
-        examples = json.loads(row["examples"])
-        return {"item_type": "grammar", "pattern": row["pattern"],
-                "jlpt_level": row["jlpt_level"], "explanation": row["explanation"],
-                "examples": examples,
-                "pattern_romaji": romanize(row["pattern"]),
-                "examples_romaji": [romanize(e) for e in examples]}
+        return {"item_type": "grammar", **_grammar_detail(row)}
     if item_type == "component":
         row = conn.execute("SELECT * FROM components WHERE component=?", (item_id,)).fetchone()
         if row is None:
@@ -272,9 +263,8 @@ async def settings_get(key: str, request: Request):
 
 @router.put("/settings/{key}")
 async def settings_put(key: str, body: SettingBody, request: Request):
-    if key == "kanji_pace":
-        if not isinstance(body.value, int) or not (3 <= body.value <= 15):
-            raise HTTPException(422, "kanji_pace must be an integer 3-15")
+    if key == "kanji_pace" and (not isinstance(body.value, int) or not 3 <= body.value <= 15):
+        raise HTTPException(422, "kanji_pace must be an integer 3-15")
     if key in ("furigana_mode", "romaji_mode") and body.value not in ("all", "unknown", "off"):
         raise HTTPException(422, f"{key} must be all, unknown, or off")
     if key == "tts_speed" and (isinstance(body.value, bool) or
@@ -299,8 +289,11 @@ async def settings_put(key: str, body: SettingBody, request: Request):
 
 
 @router.get("/reviews/due")
-async def get_due(request: Request, limit: int = Query(50, gt=0, le=500),
-                  recall: list[int] | None = Query(None, max_length=vocab_lessons.WORDS_PER_LESSON)):
+async def get_due(
+    request: Request,
+    limit: Annotated[int, Query(gt=0, le=500)] = 50,
+    recall: Annotated[list[int] | None, Query(max_length=vocab_lessons.WORDS_PER_LESSON)] = None,
+):
     return due_items(request.app.state.conn, limit=limit, recall=recall or ())
 
 
@@ -309,7 +302,6 @@ async def post_answer(body: AnswerBody, request: Request):
     if body.item_type == "correction":
         if body.direction != "production":
             raise HTTPException(422, "corrections are production only")
-        # review_item can create missing cards. Only acceptance may do that here.
         card = request.app.state.conn.execute(
             "SELECT 1 FROM knowledge_state k JOIN error_records e ON e.id=k.item_id"
             " WHERE k.item_type='correction' AND k.item_id=? AND k.direction='production'"
@@ -385,20 +377,18 @@ async def kanji_svg(char: str):
 
 @router.post("/lessons/complete")
 async def lessons_complete(body: LessonsCompleteBody, request: Request):
-    # Plan 1 review note honored here: components are marked taught on lesson
-    # COMPLETION, never at queue time (next_lessons keeps commit_taught=False).
     conn = request.app.state.conn
-    for l in body.lessons:
-        if l.kind == "component":
-            conn.execute("UPDATE components SET taught=1 WHERE component=?", (l.target,))
+    for lesson in body.lessons:
+        if lesson.kind == "component":
+            conn.execute("UPDATE components SET taught=1 WHERE component=?", (lesson.target,))
         else:
-            for direction in ("recognition", "production"):  # meaning card, reading card
+            for direction in ("recognition", "production"):
                 if conn.execute(
                         "SELECT 1 FROM knowledge_state WHERE item_type='kanji'"
                         " AND item_id=? AND direction=?",
-                        (l.target, direction)).fetchone():
+                        (lesson.target, direction)).fetchone():
                     continue
-                save_card(conn, "kanji", l.target, direction, Card(), commit=False)
+                save_card(conn, "kanji", lesson.target, direction, Card(), commit=False)
     conn.commit()
     return {"ok": True}
 
@@ -428,8 +418,6 @@ async def conversation_start(body: ConversationStartBody, request: Request):
 
 
 def _active_conversation(request, cid):
-    # Falls back to rebuilding from the persisted attempt, so a backend restart
-    # mid-conversation no longer strands the session (Plan 2 deferral).
     convo = request.app.state.conversations.get(cid)
     if convo is None:
         try:
@@ -455,8 +443,6 @@ async def conversation_turn(cid: int, body: TurnBody, request: Request):
 async def conversation_finish(cid: int, request: Request):
     convo = _active_conversation(request, cid)
     if convo is None:
-        # A saved finish may have lost its HTTP response. Replay the receipt,
-        # not the write, and never treat a fluency retell as a conversation.
         finished = request.app.state.conn.execute(
             "SELECT a.id FROM attempts a JOIN conversation_tasks t ON a.task_id=t.id"
             " WHERE a.id=? AND a.finished_at IS NOT NULL AND t.hidden=0", (cid,)).fetchone()
@@ -471,9 +457,9 @@ async def conversation_finish(cid: int, request: Request):
 @router.get("/dashboard")
 async def dashboard(request: Request):
     conn = request.app.state.conn
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     user_zone = ZoneInfo(get_setting(conn, "timezone"))
-    since = (now - timedelta(days=28)).isoformat()  # 4-week rolling, spec 1
+    since = (now - timedelta(days=28)).isoformat()
     fluency = []
     for row in conn.execute(
         "SELECT a.started_at, f.morae_per_min,"
@@ -483,10 +469,10 @@ async def dashboard(request: Request):
         item = dict(row)
         started_at = datetime.fromisoformat(item.pop("started_at"))
         if started_at.tzinfo is None:
-            started_at = started_at.replace(tzinfo=timezone.utc)
+            started_at = started_at.replace(tzinfo=UTC)
         item["date"] = started_at.astimezone(user_zone).date().isoformat()
         fluency.append(item)
-    known_vocab = len(known_vocab_ids(conn))
+    known_vocab = known_vocab_count(conn)
     kanji_learned = conn.execute(
         "SELECT COUNT(DISTINCT item_id) FROM knowledge_state WHERE item_type='kanji'"
     ).fetchone()[0]
@@ -503,7 +489,6 @@ async def dashboard(request: Request):
         "known_vocab": known_vocab,
         "kanji_learned": kanji_learned,
         "components_taught": components_taught,
-        # spec section 6 milestones
         "milestones": {"components": 253, "n5_n4_kanji": 245, "n3_kanji": 612},
         "week_minutes": {"srs": wk["s"], "input": wk["i"],
                          "conversation": wk["c"], "fluency": wk["f"]},
@@ -550,8 +535,6 @@ async def vocab_complete(body: VocabSelection, request: Request):
 async def session_plan(request: Request, minutes: int = Query(40, ge=10, le=120),
                        task_id: int | None = None):
     conn = request.app.state.conn
-    # four strands (spec section 5); deliberate study is capped at its quarter
-    # by construction and is the first block to shrink when time is short
     block = minutes / 4
     pace = get_setting(conn, "kanji_pace")
     retell = conn.execute("SELECT id FROM conversation_tasks WHERE title=?",
@@ -559,23 +542,20 @@ async def session_plan(request: Request, minutes: int = Query(40, ge=10, le=120)
     task = (_visible_task(conn, task_id) if task_id is not None
             else pick_task(conn, pick_register(conn)))
     content = LESSONS.get(task["title"])
-    lesson = vocab_lessons.plan_lesson(conn, content) if content else None
-    if lesson:
-        targets = vocab_lessons.practice_targets(conn, content, lesson["words"])
-        if lesson["words"]:
-            lesson["previous"] = vocab_lessons.practice_targets(conn, content, [])
+    if content:
+        lesson, targets = vocab_lessons.plan_lesson(conn, content)
     else:
-        targets = select_targets(conn)
+        lesson, targets = None, select_targets(conn)
     return {
         "lesson": lesson,
         "block_minutes": block,
-        "srs": {"due_count": len(due_items(conn, limit=500)),
+        "srs": {"due_count": due_count(conn),
                 "lessons": next_lessons(conn, n=pace)},
         "conversation": {"task": {**task, "title_romaji": romanize(task["title"])},
                          "targets": [{**t, "romaji": kana_to_romaji(t["reading"]) if "reading" in t
                                       else romanize(t["expression"])}
                                      for t in targets]},
-        "fluency": {"timers": [120, 90, 60]},  # 4/3/2, spec section 5
+        "fluency": {"timers": [120, 90, 60]},
         "retell_task_id": retell["id"],
     }
 
@@ -598,7 +578,7 @@ async def session_retell(request: Request):
     retell = conn.execute("SELECT id FROM conversation_tasks WHERE title=?",
                           (RETELL_TITLE,)).fetchone()
     cur = conn.execute("INSERT INTO attempts(task_id, started_at) VALUES (?,?)",
-                       (retell["id"], datetime.now(timezone.utc).isoformat()))
+                       (retell["id"], datetime.now(UTC).isoformat()))
     conn.commit()
     return {"attempt_id": cur.lastrowid}
 
@@ -625,7 +605,6 @@ async def session_input(request: Request, body: VocabSelection | None = None):
         if not words:
             raise HTTPException(503, "llm unavailable")
         reason = "the local model is unavailable"
-    # A replay of the studied examples is not a generated, coverage-checked passage.
     return {"source": "examples", "text": "".join(w["example"] for w in words),
             "passes": None, "ratio": None, "reason": reason}
 
@@ -649,7 +628,7 @@ async def tts_speakers(request: Request):
 
 
 @router.post("/asr")
-async def asr_endpoint(request: Request, audio: UploadFile = File(...)):
+async def asr_endpoint(request: Request, audio: Annotated[UploadFile, File()]):
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "input.webm"
         size = 0

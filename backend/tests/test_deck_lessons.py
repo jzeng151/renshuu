@@ -79,7 +79,7 @@ def test_color_prompts_identify_the_form_and_other_ambiguous_glosses_wait_for_co
     conn.close()
     with TestClient(create_app()) as client:
         plan = client.get('/api/lessons/deck?level=5').json()
-        assert plan['remaining'] == 4  # 会う, both forms of blue, and the custom note
+        assert plan['remaining'] == 4
         _, noun, adjective = plan['words']
         assert noun['meaning'] == 'blue (noun)'
         assert adjective['meaning'] == 'blue (i-adjective)'
@@ -95,9 +95,23 @@ def test_duplicate_detection_uses_the_prompt_shown_after_disambiguation(deck):
         conn.executemany('INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,?)',
                          [('青', 'あお', 'blue', 3), ('青色', 'あおいろ', 'Blue (noun)', 2)])
     conn.close()
-    with TestClient(create_app()) as client:
+    app = create_app()
+    with TestClient(app) as client:
         for level in (2, 3):
             assert client.get(f'/api/lessons/deck?level={level}').json()['words'] == []
+
+        conn = app.state.conn
+        with conn:
+            conn.execute("UPDATE vocab_items SET meaning='blue hue' WHERE expression='青色'")
+        preview = client.get('/api/lessons/deck?level=3').json()
+        assert [word['meaning'] for word in preview['words']] == ['blue (noun)']
+        selected_id = preview['words'][0]['id']
+        with conn:
+            conn.execute("UPDATE vocab_items SET meaning='  BLUE HUE  ' WHERE id=?", (selected_id,))
+        assert client.get('/api/lessons/deck?level=3').json()['remaining'] == 0
+        response = client.post('/api/lessons/deck/complete', json={'level': 3, 'target_ids': [selected_id]})
+        assert response.status_code == 422
+        assert client.get('/api/reviews/due').json() == []
 
 
 def test_only_explicit_completion_advances_the_deck_and_retries_preserve_schedules(deck):
@@ -106,7 +120,6 @@ def test_only_explicit_completion_advances_the_deck_and_retries_preserve_schedul
     with TestClient(create_app()) as client:
         ids = [w['id'] for w in client.get(url).json()['words']]
         first = str(ids[0])
-        # Simulate an existing recognition card, such as one from placement.
         client.post('/api/reviews/answer', json={'item_type': 'vocab', 'item_id': first,
                     'direction': 'recognition', 'rating': 4}).raise_for_status()
         for invalid in ([ids[0], 2], [ids[0], 3], [ids[0], 999], ids[:1] * 2, [], [*ids, 7]):

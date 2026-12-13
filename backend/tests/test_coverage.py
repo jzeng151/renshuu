@@ -1,5 +1,10 @@
 from app.db import connect, init_db
-from app.engine.coverage import known_lemma_set, check_coverage, INPUT_MIN, CONVERSATION_MIN
+from app.engine.coverage import (
+    CONVERSATION_MIN,
+    INPUT_MIN,
+    check_coverage,
+    known_lemma_set,
+)
 
 
 def seed_known(conn, words):
@@ -19,7 +24,21 @@ def test_known_lemma_set_lemmatizes_expressions(tmp_path):
     seed_known(conn, [("映画", "えいが"), ("見ます", "みます")])
     lemmas = known_lemma_set(conn)
     assert "映画" in lemmas
-    assert "見る" in lemmas  # normalized to citation form
+    assert "見る" in lemmas
+
+
+def test_coverage_tracks_changes_in_recognition_and_word_content():
+    conn = connect(':memory:'); init_db(conn)
+    seed_known(conn, [('映画', 'えいが')])
+    assert '映画' in known_lemma_set(conn)
+    conn.execute("UPDATE vocab_items SET expression='学校', reading='がっこう'")
+    known = known_lemma_set(conn)
+    assert '映画' not in known and '学校' in known
+    conn.execute('UPDATE knowledge_state SET stability=0')
+    assert not known_lemma_set(conn)
+    conn.execute("UPDATE knowledge_state SET stability=30, item_id='1-invalid'")
+    assert not known_lemma_set(conn)
+    conn.close()
 
 
 def test_check_coverage_thresholds():
@@ -28,14 +47,19 @@ def test_check_coverage_thresholds():
     assert ok["ratio"] == 1.0 and ok["passes"] and ok["unknown"] == []
     bad = check_coverage("今日オペラを見ました", known, set(), CONVERSATION_MIN)
     assert not bad["passes"] and "オペラ-opera" in bad["unknown"]
-    # declared new items are allowed (unidic-lite's citation form for this
-    # loanword is "オペラ-opera", not bare "オペラ")
     allowed = check_coverage("今日オペラを見ました", known, {"オペラ-opera"}, CONVERSATION_MIN)
     assert allowed["passes"] and allowed["unknown"] == []
 
 
-def test_thresholds_are_spec_values():
-    assert INPUT_MIN == 0.98 and CONVERSATION_MIN == 0.95
+def test_listening_and_conversation_require_different_coverage():
+    def passes(known_count, threshold):
+        text = '映画。' * known_count + '学校。'
+        return check_coverage(text, {'映画'}, set(), threshold)['passes']
+
+    assert passes(19, CONVERSATION_MIN)
+    assert not passes(18, CONVERSATION_MIN)
+    assert passes(49, INPUT_MIN)
+    assert not passes(48, INPUT_MIN)
 
 
 def test_kana_written_known_words_pass(tmp_path):

@@ -17,29 +17,30 @@ def conn():
 
 
 STATION = {'goal': 'Find the ticket gate.', 'retell': 'Suggest a meeting place.', 'words': [
-    dict(expression='改札', reading='かいさつ', meaning='ticket gate', level=4,
-         example='改札で会おう。', translation='Let’s meet at the ticket gate.'),
-    dict(expression='終電', reading='しゅうでん', meaning='last train', level=4,
-         example='終電に間に合う？', translation='Will we catch the last train?'),
+    {'expression': '改札', 'reading': 'かいさつ', 'meaning': 'ticket gate', 'level': 4,
+     'example': '改札で会おう。', 'translation': 'Let’s meet at the ticket gate.'},
+    {'expression': '終電', 'reading': 'しゅうでん', 'meaning': 'last train', 'level': 4,
+     'example': '終電に間に合う？', 'translation': 'Will we catch the last train?'},
 ]}
 
 
 def test_preview_reuses_imported_words_and_adds_practical_words_without_studying(conn):
     vocab_lessons.seed_words(conn, [STATION])
-    first = vocab_lessons.plan_lesson(conn, STATION)
+    first, targets = vocab_lessons.plan_lesson(conn, STATION)
     assert [word['expression'] for word in first['words']] == ['改札', '終電']
     assert first['words'][0]['id'] == 1
     assert first['words'][0]['meaning'] == 'ticket gate'
     assert first['words'][1]['translation'] == 'Will we catch the last train?'
     vocab_lessons.seed_words(conn, [STATION])
-    assert vocab_lessons.plan_lesson(conn, STATION) == first
+    assert vocab_lessons.plan_lesson(conn, STATION) == (first, targets)
     assert due_items(conn) == []
     assert not known_vocab_ids(conn)
 
 
 def test_finish_schedules_recognition_and_recall_without_resetting_prior_progress(conn):
     vocab_lessons.seed_words(conn, [STATION])
-    first, second = [w['id'] for w in vocab_lessons.plan_lesson(conn, STATION)['words']]
+    plan, _ = vocab_lessons.plan_lesson(conn, STATION)
+    first, second = [w['id'] for w in plan['words']]
     review_item(conn, 'vocab', str(first), 'recognition', 4)
     vocab_lessons.complete_lesson(conn, STATION, [first, second])
     assert {(r['item_id'], r['direction']) for r in due_items(conn)} == {
@@ -48,12 +49,14 @@ def test_finish_schedules_recognition_and_recall_without_resetting_prior_progres
     review_item(conn, 'vocab', str(second), 'production', 3)
     vocab_lessons.complete_lesson(conn, STATION, [first, second])
     assert all(r['item_id'] != str(second) or r['direction'] != 'production' for r in due_items(conn))
-    assert not vocab_lessons.plan_lesson(conn, STATION)['words']
+    plan, targets = vocab_lessons.plan_lesson(conn, STATION)
+    assert not plan['words']
+    assert [w['id'] for w in targets] == [first, second]
 
 
 @pytest.mark.parametrize('ids', [[1, 9999], [1, 1], []])
 def test_rejects_invalid_lesson_without_scheduling_anything(conn, ids):
     vocab_lessons.seed_words(conn, [STATION])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match='distinct words'):
         vocab_lessons.complete_lesson(conn, STATION, ids)
     assert due_items(conn) == []

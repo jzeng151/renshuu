@@ -1,6 +1,8 @@
 from types import SimpleNamespace
+
 import httpx
 import pytest
+
 from app.db import connect, init_db
 from app.engine.input_gen import generate_passage
 from app.speech.llm import LLMClient
@@ -53,7 +55,6 @@ async def test_passing_passage_returned(conn, anyio_backend):
 @pytest.mark.anyio
 async def test_retries_then_best_effort(conn, anyio_backend, caplog):
     _seed_known(conn, WORDS)
-    # three failing candidates: returns the last one flagged passes=False
     bad = "量子力学は難解な学問体系である。"
     r = await generate_passage(conn, _llm([bad, bad, bad]), min_known=3)
     assert r["passes"] is False and r["text"] == bad
