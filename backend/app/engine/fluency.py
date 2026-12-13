@@ -1,4 +1,6 @@
 import re
+from itertools import pairwise
+
 from app.engine.morphology import analyze, mora_count
 
 PAUSE_MS = 250
@@ -21,15 +23,15 @@ def _totals(words):
     text = "".join(w["w"] for w in words if w["w"] not in FILLERS)
     morae = sum(mora_count(t["reading"]) for t in analyze(text) if t["reading"])
     pauses, mid_clause = [], 0
-    for a, b in zip(words, words[1:]):
+    self_repairs = 0
+    for a, b in pairwise(words):
+        if a["w"] == b["w"] and a["w"] not in FILLERS and ORTHO_RE.search(a["w"]):
+            self_repairs += 1
         gap_ms = (b["start"] - a["end"]) * 1000
         if gap_ms > PAUSE_MS:
             pauses.append(gap_ms)
             if not _is_boundary(a["w"]):
                 mid_clause += 1
-    self_repairs = sum(1 for a, b in zip(words, words[1:])
-                       if a["w"] == b["w"] and a["w"] not in FILLERS
-                       and ORTHO_RE.search(a["w"]))
     fillers = sum(1 for w in words if w["w"] in FILLERS)
     return {"speaking_time_s": speaking_time, "morae": morae, "pauses": pauses,
             "mid_clause": mid_clause, "self_repairs": self_repairs,
@@ -49,9 +51,6 @@ def _finish(t):
 
 
 def compute_metrics(words):
-    # Assumes ONE continuous recording. For multi-recording conversations use
-    # aggregate_metrics: per-file ASR timestamps restart at zero, so
-    # concatenated word lists inflate every per-minute rate.
     if not words:
         return dict(ZERO)
     return _finish(_totals(words))

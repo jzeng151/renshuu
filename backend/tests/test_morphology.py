@@ -16,20 +16,20 @@ def test_analyze_returns_lemma_pos_reading():
 def test_content_lemmas_excludes_function_words():
     lemmas = content_lemmas("昨日映画を見ました")
     assert "映画" in lemmas and "見る" in lemmas
-    assert "を" not in lemmas       # particle
-    assert "ます" not in lemmas     # auxiliary
+    assert "を" not in lemmas
+    assert "ます" not in lemmas
 
 
 def test_content_lemmas_excludes_proper_nouns_and_interjections():
     lemmas = content_lemmas("えっと、田中さんは東京に行きます")
     assert "行く" in lemmas
-    assert "えっと" not in lemmas   # interjection
-    assert "田中" not in lemmas     # proper noun
-    assert "東京" not in lemmas     # proper noun
+    assert "えっと" not in lemmas
+    assert "田中" not in lemmas
+    assert "東京" not in lemmas
 
 
 def test_mora_count():
-    assert mora_count("きょう") == 2       # small yoon does not count
-    assert mora_count("コーヒー") == 4     # long-vowel mark counts
-    assert mora_count("がっこう") == 4     # sokuon counts
-    assert mora_count("にほん") == 3       # n counts
+    assert mora_count("きょう") == 2
+    assert mora_count("コーヒー") == 4
+    assert mora_count("がっこう") == 4
+    assert mora_count("にほん") == 3
