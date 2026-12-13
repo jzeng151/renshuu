@@ -31,18 +31,18 @@ growing across vocab, kanji, and grammar.
 
 ## Positioning
 
-The mechanism a neighboring app cannot truthfully copy: every utterance the
-conversation partner generates is lemmatized with fugashi/UniDic and checked
-against the learner's own FSRS-derived known set before it is shown. Below the
-coverage bar (98% for input, 95% for conversation), the backend requests a
-simplified rewrite, twice, then falls back to a pre-authored line. The learner is
-never shown language they have not met. Everything runs locally: LLM, speech
+Generated Japanese is checked with fugashi/UniDic against the learner's
+FSRS-derived recognition vocabulary plus the session's explicit practice targets.
+The targets are 98% coverage for listening passages and 95% for conversation.
+After two unsuccessful rewrites, conversation uses a pre-authored line and
+focused listening replays the lesson examples. Untargeted passages may instead
+be shown with a difficulty warning. Everything runs locally: LLM, speech
 recognition, and speech synthesis.
 
 ## Operating Context
 
 A 40-minute daily session in four roughly equal blocks (a 20-minute session halves
-each): deliberate study (SRS reviews plus new kanji lessons), input (a generated
+each): deliberate study (scenario words, SRS reviews and kanji lessons), input (a generated
 passage at >= 98% known-word coverage, read aloud), conversation (a task-based
 scenario with push-to-talk), and fluency (a 4/3/2 shrinking-timer retell at
 120/90/60 seconds). Deliberate study is capped at its quarter and is the first
@@ -95,10 +95,11 @@ conversation partner's lines are not frozen and may be revised.
 
 ## Evidence on Hand
 
-Real, in the repository: 8,013 vocabulary entries across N5-N1 with readings;
+Real, in the repository: 8,034 imported vocabulary entries across N5-N1;
 2,211 kanji with meanings, readings, and stroke counts; 253 krad components;
 6,702 KanjiVG stroke-order SVGs; six authored conversation scenarios with personas
-and fallback lines; 24 seeded N5/N4 grammar groups; a 20-transcript grader eval
+and fallback lines; 36 scenario expressions (32 supplemental entries);
+24 seeded N5/N4 grammar groups and six N3 practice notes; a 20-transcript grader eval
 set with planted errors.
 
 Measured, not estimated: the grader eval gate passed on 2026-07-24 at an 80%
@@ -111,8 +112,8 @@ other products. None may be invented.
 
 1. Measured speech is the only headline metric. If a number is celebrated in this
    interface, it is derived from the learner's own recorded voice.
-2. Never show language the learner has not met. The coverage gate is the product;
-   the interface should make its verdict legible rather than hiding it.
+2. Introduce unfamiliar words deliberately. Allow them in practice without
+   counting exposure as mastery, and make the coverage check visible.
 3. Degrade honestly and visibly. When a local model is down or a gate is missed,
    say so in place and keep the session running.
 4. Deliberate study is capped, not maximized. The interface must never make drilling

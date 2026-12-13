@@ -100,3 +100,35 @@ test('Reviews only allows rating the correction after loading and revealing it',
   await expect(main).toContainText('今日の復習はありません。')
   expect(ratings).toEqual([{ ...card, rating: 3, request_id: expect.any(String) }])
 })
+
+test('embedded correction keeps feedback open while saving and hides target hints', async ({ page }) => {
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await page.route('**/api/attempts/*/grade', route => route.fulfill({ json: {
+    errors: [{ id: 350, type: 'register', learner_form: 'わかった',
+               corrected_form: '承知いたしました', note: '取引先には敬語を使います。' }], register_ok: false,
+  } }))
+  let release
+  const pending = new Promise(resolve => { release = resolve })
+  await page.route('**/api/errors/accept', async route => {
+    await pending
+    await route.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/')
+  await button('Session').click()
+  await page.getByLabel('Practice scenario').selectOption({ label: '会議の日程調整' })
+  await button('練習を始める').click()
+  await button('Next word').click()
+  await button('Next word').click()
+  await button('Add to reviews').click()
+  await expect(page.locator('.target-words')).toContainText('承知いたしました')
+  await page.getByRole('button', { name: /会話/ }).click()
+  await button('会話を終えて採点').click()
+  await button('復習に追加').click()
+  try {
+    await expect(button('流暢さへ')).toBeDisabled()
+    await expect(page.locator('.lesson-goals button').last()).toBeDisabled()
+  } finally { release() }
+  await expect(button('答えを見る')).toBeVisible()
+  await expect(page.getByRole('main')).not.toContainText('承知いたしました')
+  await expect(button('流暢さへ')).toBeEnabled()
+})

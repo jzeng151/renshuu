@@ -8,7 +8,12 @@ async function j(method, url, body) {
   return res.json()
 }
 
-export const getDue = (limit = 20) => j('GET', `/api/reviews/due?limit=${limit}`)
+/** @param {number} [limit] @param {number[]} [recall] */
+export const getDue = (limit = 20, recall = []) => {
+  const query = new URLSearchParams({ limit: String(limit) })
+  for (const id of recall) query.append('recall', String(id))
+  return j('GET', `/api/reviews/due?${query}`)
+}
 export const answerReview = (item) => j('POST', '/api/reviews/answer', item)
 export const startPlacement = () => j('POST', '/api/placement/start', { per_level: 60 })
 export const answerPlacement = (sid, index, known, choice = null) =>
@@ -89,8 +94,9 @@ export const gradeAttempt = (attemptId) =>
 export const acceptError = (error_id) => j('POST', '/api/errors/accept', { error_id })
 export const getItemDetail = (item_type, item_id) =>
   j('GET', `/api/items/${item_type}/${encodeURIComponent(item_id)}`)
-export const getFurigana = (text, furigana_mode = 'unknown', romaji_mode = 'unknown') =>
-  j('POST', '/api/furigana', { text, furigana_mode, romaji_mode })
+/** @param {string} text @param {string} [furigana_mode] @param {string} [romaji_mode] @param {(number|string)[]} [vocab_ids] */
+export const getFurigana = (text, furigana_mode = 'unknown', romaji_mode = 'unknown', vocab_ids = []) =>
+  j('POST', '/api/furigana', { text, furigana_mode, romaji_mode, vocab_ids })
 export const getGrammar = () => j('GET', '/api/grammar')
 export const addGrammar = (body) => j('POST', '/api/grammar', body)
 export const postGrammarChecklist = (known_ids) =>
@@ -100,8 +106,17 @@ export const putSetting = (key, value) => j('PUT', `/api/settings/${key}`, { val
 export const getKanjiLessons = (n = 7) => j('GET', `/api/lessons/kanji/next?n=${n}`)
 export const completeLessons = (lessons) => j('POST', '/api/lessons/complete', { lessons })
 export const getPacePreview = (pace) => j('GET', `/api/lessons/kanji/pace_preview?pace=${pace}`)
-export const getSessionPlan = (minutes = 40) => j('GET', `/api/session/plan?minutes=${minutes}`)
-export const generateInput = () => j('POST', '/api/session/input', null)
+/** @param {number} [minutes] @param {number|null} [taskId] */
+export const getSessionPlan = (minutes = 40, taskId = null) => {
+  const query = new URLSearchParams({ minutes: String(minutes) })
+  if (taskId) query.set('task_id', String(taskId))
+  return j('GET', `/api/session/plan?${query}`)
+}
+/** @typedef {{task_id: number, target_ids: number[]}} LessonSelection */
+/** @param {LessonSelection} selection */
+export const completeVocab = (selection) => j('POST', '/api/lessons/vocab/complete', selection)
+/** @param {LessonSelection|null} [selection] */
+export const generateInput = (selection = null) => j('POST', '/api/session/input', selection)
 export const logSession = (mins) => j('POST', '/api/session/log', mins)
 export const startRetell = () => j('POST', '/api/session/retell', null)
 export const getDashboard = () => j('GET', '/api/dashboard')

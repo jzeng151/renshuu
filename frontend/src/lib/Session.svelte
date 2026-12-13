@@ -1,21 +1,51 @@
 <script>
   import { getContext, onDestroy } from 'svelte'
   import Reviews from './Reviews.svelte'
+  import VocabLesson from './VocabLesson.svelte'
   import KanjiLessons from './KanjiLessons.svelte'
   import Conversation from './Conversation.svelte'
   import JapaneseText from './JapaneseText.svelte'
-  import { getSessionPlan, generateInput, logSession, playAudio, stopAudio,
+  import { getSessionPlan, getConversationTasks, completeVocab, generateInput, logSession, playAudio, stopAudio,
            transcribe, postMetrics, startRetell, getDashboard } from './api.js'
   const settings = getContext('readingAids')
   let minutes = $state(40)
-  let plan = $state(null), block = $state(0), loadFailed = $state(false)
+  /** @typedef {{id: number, expression: string}} Target */
+  /** @type {{conversation: {task: {id: number, title: string}, targets: Target[]}, lesson: {words: Target[], previous?: Target[], goal: string, retell: string} | null, fluency: {timers: number[]}, block_minutes: number} | null} */
+  let plan = $state(null)
+  let block = $state(0), loadFailed = $state(false)
   let dashboard = $state(null), studyMode = $state('reviews')
+  /** @type {{id: number, title: string}[]} */
+  let tasks = $state([])
+  /** @type {number|null} */
+  let taskId = $state(null)
+  let wordIndex = $state(0), saved = $state(false), saving = $state(false), saveFailed = $state(false)
+  let loadingPlan = $state(false), loadingPassage = $state(false)
   let conversationPhase = $state('chat')
+  const hasLesson = $derived.by(() => Boolean(plan?.lesson?.words.length))
+  const selection = $derived.by(() => plan?.lesson?.words.length ? {
+    task_id: plan.conversation.task.id,
+    target_ids: plan.lesson.words.map((t) => t.id),
+  } : null)
+  // Before saving, only previously studied words are eligible for practice.
+  const targets = $derived.by(() => hasLesson && !saved ? plan?.lesson?.previous ?? [] : plan?.conversation.targets ?? [])
+  const practice = $derived.by(() => plan?.lesson && targets.length ? {
+    task_id: plan.conversation.task.id,
+    target_ids: targets.map((t) => t.id),
+  } : null)
+  let tasksFailed = $state(false)
+  async function loadTasks() {
+    tasksFailed = false
+    try { tasks = await getConversationTasks() }
+    catch (e) { tasksFailed = true }
+  }
+  loadTasks()
   let blockStart = null, mins = { srs_min: 0, input_min: 0, conversation_min: 0, fluency_min: 0 }
   const KEYS = ['srs_min', 'input_min', 'conversation_min', 'fluency_min']
   let remaining = $state(0), ticker = null
   // input block
-  let passage = $state(null), passageFailed = $state(false)
+  /** @type {{text: string|null, source?: string, passes: boolean|null, reason?: string, ratio: number|null}|null} */
+  let passage = $state(null)
+  let passageFailed = $state(false)
   // fluency block
   let timers = $state([120, 90, 60]), round = $state(0), tRemain = $state(0), tTicker = null
   let recording = $state(false), transcribing = $state(false), starting = $state(false), rec = null, segments = [], retellId = null
@@ -24,20 +54,35 @@
   let logged = $state(false), logFailed = $state(false)
 
   async function start() {
+    if (loadingPlan) return
+    loadingPlan = true
     try {
       const [nextPlan, nextDashboard] = await Promise.all([
-        getSessionPlan(minutes),
+        getSessionPlan(minutes, taskId),
         getDashboard().catch(() => null),
       ])
       plan = nextPlan
+      studyMode = hasLesson ? 'words' : 'reviews'
       dashboard = nextDashboard
-      timers = plan.fluency.timers
+      timers = nextPlan.fluency.timers
       loadFailed = false
       enter(0)
     } catch (e) { loadFailed = true }
+    finally { loadingPlan = false }
+  }
+  async function saveWords() {
+    if (!selection || saving || saved) return
+    saving = true; saveFailed = false
+    stopAudio(settings)
+    try {
+      await completeVocab(selection)
+      saved = true
+      passage = null; passageFailed = false
+    } catch (e) { saveFailed = true }
+    finally { saving = false }
   }
   function enter(b) {
-    if (!plan || conversationPhase === 'saving') return
+    if (!plan || saving || conversationPhase === 'saving') return
     if (b !== block) {
       conversationPhase = 'chat'
       cancelRecording()
@@ -51,10 +96,14 @@
     ticker = setInterval(() => { if (remaining > 0) remaining -= 1 }, 1000)
   }
   async function loadPassage() {
-    passage = null; passageFailed = false
+    if (loadingPassage) return
+    loadingPassage = true; passage = null; passageFailed = false
+    const focus = practice
     try {
-      passage = await generateInput()
-    } catch (e) { passageFailed = true }
+      const result = await generateInput(focus)
+      if (focus === practice) passage = result
+    } catch (e) { if (focus === practice) passageFailed = true }
+    finally { loadingPassage = false }
   }
   function play(speedMultiplier = 1) {
     if (!passage?.text) return
@@ -195,7 +244,19 @@
         <option value={20} lang="ja">20分</option><option value={40} lang="ja">40分</option>
       </select>
     </label>
-    <button class="primary" onclick={start}><JapaneseText text="練習を始める" center /></button>
+    {#if tasks.length}
+      <label class="scenario">Practice scenario
+        <select bind:value={taskId}>
+          <option value={null}>Automatic · weekly mix</option>
+          {#each tasks as task}<option value={task.id} lang="ja">{task.title}</option>{/each}
+        </select>
+      </label>
+    {:else if tasksFailed}
+      <p role="alert" class="error">Could not load scenarios. Automatic practice is still available.
+        <button onclick={loadTasks}>Retry scenarios</button>
+      </p>
+    {/if}
+    <button class="primary" disabled={loadingPlan} onclick={start}><JapaneseText text="練習を始める" center /></button>
     {#if loadFailed}<p class="error"><JapaneseText text="Backendに接続できません。もう一度試してください。" /></p>{/if}
   </section>
 {:else if logged}
@@ -213,20 +274,22 @@
         <ol>
           {#each strandNames as name, i}
             <li class:current={block === i} class:complete={block > i}>
-              <button disabled={conversationPhase === 'saving'} onclick={() => enter(i)} aria-current={block === i ? 'step' : undefined}>
+              <button disabled={saving || conversationPhase === 'saving'} onclick={() => enter(i)} aria-current={block === i ? 'step' : undefined}>
                 <span>{i + 1}</span><JapaneseText text={name} center />{#if block > i}<b aria-label="complete">✓</b>{/if}
               </button>
             </li>
           {/each}
         </ol>
         <h2><JapaneseText text="ことば" /></h2>
-        {#if plan.conversation.targets.length && conversationPhase === 'chat'}
+        {#if targets.length && block !== 3 && conversationPhase === 'chat' && !(block === 0 && studyMode === 'reviews')}
           <ul class="target-words">
-            {#each plan.conversation.targets.slice(0, 3) as target}
-              <li><JapaneseText text={target.expression} /></li>
+            {#each targets.slice(0, 3) as target}
+              <li><JapaneseText text={target.expression} vocabIds={[target.id]} /></li>
             {/each}
           </ul>
-        {:else}
+        {:else if hasLesson && !saved}
+          <p class="muted">Finish the word lesson to use these words in practice.</p>
+        {:else if !targets.length}
           <p class="muted"><JapaneseText text="今日の対象語なし" /></p>
         {/if}
       </aside>
@@ -235,9 +298,20 @@
         <h2><JapaneseText text={sectionTitles[block]} /></h2>
         {#if logFailed}<p class="error"><JapaneseText text="記録できませんでした。" /> <button onclick={finish}><JapaneseText text="再試行" center /></button></p>{/if}
 
+        {#if plan.lesson && block !== 3}
+          <p class="goal">{plan.lesson.goal}</p>
+        {/if}
         {#if block === 0}
-          {#if studyMode === 'reviews'}
-            <Reviews embedded />
+          <div class="study-modes" role="group" aria-label="Study activities">
+            {#if hasLesson}<button aria-pressed={studyMode === 'words'} onclick={() => studyMode = 'words'}>Words</button>{/if}
+            <button disabled={saving} aria-pressed={studyMode === 'reviews'} onclick={() => studyMode = 'reviews'}>Reviews</button>
+            <button disabled={saving} aria-pressed={studyMode === 'kanji'} onclick={() => studyMode = 'kanji'}>Kanji</button>
+          </div>
+          {#if studyMode === 'words' && plan.lesson}
+            <VocabLesson words={plan.lesson.words} bind:index={wordIndex} {saved} busy={saving}
+                         failed={saveFailed} onsave={saveWords} onreview={() => studyMode = 'reviews'} />
+          {:else if studyMode === 'reviews'}
+            <Reviews embedded recall={practice?.target_ids ?? []} />
           {:else}
             <div class="kanji-stage"><KanjiLessons /></div>
           {/if}
@@ -246,11 +320,13 @@
             {#if !passage}
               <div class="empty-prompt">
                 <p><JapaneseText text="今日の文章を用意します。" center /></p>
-                <button class="primary" onclick={loadPassage}><JapaneseText text="文章を作る" center /></button>
+                <button class="primary" disabled={loadingPassage} onclick={loadPassage}><JapaneseText text="文章を作る" center /></button>
                 {#if passageFailed}<p class="error"><JapaneseText text="LLMを使えません。再試行するか、次へ進んでください。" /></p>{/if}
               </div>
             {:else if passage.text}
-              {#if passage.passes === false}
+              {#if passage.source === 'examples'}
+                <p class="chalk-note">Lesson examples · {passage.reason}</p>
+              {:else if passage.passes === false && passage.ratio !== null}
                 <p class="correction"><JapaneseText text={`既知語率 ${Math.round(passage.ratio * 100)}% — いつもより難しい文章です。`} /></p>
               {/if}
               <div class="inline-actions">
@@ -265,7 +341,7 @@
                 <summary><JapaneseText text="文章を読む" center /></summary>
                 <article class="reading-line">
                   <span class="speaker partner"><JapaneseText text="手本" /></span>
-                  <p class="japanese-line"><JapaneseText text={passage.text} /></p>
+                  <p class="japanese-line"><JapaneseText text={passage.text} vocabIds={practice?.target_ids} /></p>
                 </article>
               </details>
               <p class="chalk-note"><JapaneseText text="今週はゆっくりした音声に二回重ねて読みます。" /></p>
@@ -275,7 +351,7 @@
           </div>
         {:else if block === 2}
           <Conversation embedded bind:phase={conversationPhase} preselect={{ task_id: plan.conversation.task.id,
-                                              targets: plan.conversation.targets }}
+                                              targets }}
                         onadvance={() => enter(3)} />
         {:else}
           <div class="fluency-stage">
@@ -283,7 +359,11 @@
             <div class="retell-timer">
               {#if recording}{fmt(tRemain)}{:else}<JapaneseText text={`${timers[round]}秒`} center />{/if}
             </div>
-            <p><JapaneseText text="今日の文章か会話を、同じ内容でもう一度話します。" center /></p>
+            {#if plan.lesson && targets.length}
+              <p>{plan.lesson.retell}</p>
+            {:else}
+              <p><JapaneseText text="今日の文章か会話を、同じ内容でもう一度話します。" center /></p>
+            {/if}
             {#if recording}
               <button onclick={stopRec}><JapaneseText text="ここで止める" center /></button>
             {:else if transcribing || starting}
@@ -319,10 +399,7 @@
     {#if block !== 2}
       <footer class="session-footer">
         {#if block === 0}
-          <button class="primary" onclick={() => studyMode = studyMode === 'reviews' ? 'kanji' : 'reviews'}>
-            <JapaneseText text={studyMode === 'reviews' ? '漢字へ' : '復習へ'} center />
-          </button>
-          <button onclick={() => enter(1)}><JapaneseText text="入力へ" center /></button>
+          <button class="primary" disabled={saving} onclick={() => enter(1)}><JapaneseText text="入力へ" center /></button>
         {:else if block === 1}
           <button class="primary" onclick={() => enter(2)}><JapaneseText text="会話へ" center /></button>
         {:else}
@@ -333,3 +410,12 @@
     {/if}
   </section>
 {/if}
+
+<style>
+  .session-setup .scenario { flex-wrap: wrap; justify-content: center; margin-top: 1rem; }
+  .scenario select { max-width: 100%; }
+  .goal { margin: 0 0 12px; line-height: 1.5; }
+  .study-modes { display: flex; gap: 8px; flex-wrap: wrap; }
+  .study-modes button { font-size: 0.88rem; min-height: 38px; padding: 5px 12px; }
+  .study-modes [aria-pressed='true'] { color: var(--yellow); border-color: currentColor; }
+</style>

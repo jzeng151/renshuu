@@ -7,6 +7,8 @@ from app.db import connect, init_db, DEFAULT_DB
 from app.api.routes import router
 from app.engine.scenarios import seed_scenarios, seed_retell_task
 from app.engine.grammar_seed import seed_grammar
+from app.engine.lesson_content import LESSONS
+from app.engine.vocab_lessons import seed_words
 from app.speech.llm import LLMClient
 from app.speech.tts import TTSClient
 
@@ -76,6 +78,10 @@ def create_app(llm=None, tts=None):
         seed_scenarios(conn)
         seed_retell_task(conn)
         seed_grammar(conn)
+        # Extend an imported deck in place. Leave uninitialized databases empty
+        # so missing source data is not mistaken for a successful ingest.
+        if conn.execute("SELECT 1 FROM vocab_items LIMIT 1").fetchone():
+            seed_words(conn, LESSONS.values())
         app.state.conn = conn
         app.state.llm = llm or LLMClient()
         app.state.tts = tts or TTSClient()

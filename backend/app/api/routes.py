@@ -24,6 +24,8 @@ from app.engine.known_set import known_vocab_ids
 from app.engine.morphology import pitch_accent
 from app.engine.romaji import kana_to_romaji, romanize
 from app.engine.input_gen import generate_passage
+from app.engine.lesson_content import LESSONS
+from app.engine import vocab_lessons
 from app.engine.composer import pick_register, pick_task, select_targets
 from app.engine.scenarios import RETELL_TITLE
 from app.speech import asr
@@ -84,6 +86,7 @@ class SettingBody(BaseModel):
 
 class FuriganaBody(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    vocab_ids: list[int] = Field(default_factory=list, max_length=5)
     furigana_mode: Literal["all", "unknown", "off"] = "unknown"
     romaji_mode: Literal["all", "unknown", "off"] = "unknown"
 
@@ -106,6 +109,11 @@ class LessonItem(BaseModel):
 
 class LessonsCompleteBody(BaseModel):
     lessons: list[LessonItem]
+
+
+class VocabSelection(BaseModel):
+    task_id: int = Field(gt=0)
+    target_ids: list[int] = Field(min_length=1, max_length=vocab_lessons.WORDS_PER_LESSON)
 
 
 class SessionLogBody(BaseModel):
@@ -167,13 +175,19 @@ async def grammar_checklist(body: ChecklistBody, request: Request):
 async def furigana(body: FuriganaBody, request: Request):
     conn = request.app.state.conn
     known = known_kanji_set(conn)
-    tokens = annotate(body.text, known, body.furigana_mode)
+    readings = {}
+    if body.vocab_ids:
+        marks = ','.join('?' for _ in body.vocab_ids)
+        readings = dict(conn.execute(
+            f"SELECT expression, reading FROM vocab_items WHERE id IN ({marks})"
+            " AND reading<>'' GROUP BY expression HAVING COUNT(*)=1", tuple(map(str, body.vocab_ids))))
+    tokens = annotate(body.text, known, body.furigana_mode, readings)
     romaji = ""
     if body.romaji_mode == "all":
-        romaji = romanize(body.text)
+        romaji = romanize(body.text, readings)
     elif body.romaji_mode == "unknown":
-        romaji_tokens = annotate(body.text, known, "unknown")
-        romaji = " ".join(romanize(t["surface"]) for t in romaji_tokens if t["ruby"])
+        romaji_tokens = tokens if body.furigana_mode == 'unknown' else annotate(body.text, known, 'unknown', readings)
+        romaji = " ".join(kana_to_romaji(t["ruby"]) for t in romaji_tokens if t["ruby"])
     return {"tokens": tokens, "romaji": romaji}
 
 
@@ -188,8 +202,9 @@ async def item_detail(item_type: str, item_id: str, request: Request):
                 "reading": row["reading"], "meaning": row["meaning"],
                 "romaji": kana_to_romaji(row["reading"]),
                 "jlpt_level": row["jlpt_level"],
-                "pitch_accent": pitch_accent(row["expression"]),
-                "furigana": annotate(row["expression"], known_kanji_set(conn))}
+                "pitch_accent": pitch_accent(row["expression"], row["reading"]),
+                "furigana": annotate(row["expression"], known_kanji_set(conn),
+                                     readings={row["expression"]: row["reading"]})}
     if item_type == "kanji":
         row = conn.execute("SELECT * FROM kanji_items WHERE kanji=?", (item_id,)).fetchone()
         if row is None:
@@ -279,8 +294,9 @@ async def settings_put(key: str, body: SettingBody, request: Request):
 
 
 @router.get("/reviews/due")
-async def get_due(request: Request, limit: int = Query(50, gt=0, le=500)):
-    return due_items(request.app.state.conn, limit=limit)
+async def get_due(request: Request, limit: int = Query(50, gt=0, le=500),
+                  recall: list[int] | None = Query(None, max_length=vocab_lessons.WORDS_PER_LESSON)):
+    return due_items(request.app.state.conn, limit=limit, recall=recall or ())
 
 
 @router.post("/reviews/answer")
@@ -480,24 +496,56 @@ async def dashboard(request: Request):
     }
 
 
+def _visible_task(conn, task_id):
+    row = conn.execute(
+        "SELECT id, title, register, task_type FROM conversation_tasks WHERE id=? AND hidden=0",
+        (task_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "no such scenario")
+    return dict(row)
+
+
+@router.post("/lessons/vocab/complete")
+async def vocab_complete(body: VocabSelection, request: Request):
+    conn = request.app.state.conn
+    task = _visible_task(conn, body.task_id)
+    try:
+        vocab_lessons.complete_lesson(conn, LESSONS[task["title"]], body.target_ids)
+    except KeyError:
+        raise HTTPException(404, "no lesson for this scenario")
+    except ValueError as error:
+        raise HTTPException(422, str(error))
+    return {"ok": True}
+
+
 @router.get("/session/plan")
-async def session_plan(request: Request, minutes: int = Query(40, ge=10, le=120)):
+async def session_plan(request: Request, minutes: int = Query(40, ge=10, le=120),
+                       task_id: int | None = None):
     conn = request.app.state.conn
     # four strands (spec section 5); deliberate study is capped at its quarter
     # by construction and is the first block to shrink when time is short
     block = minutes / 4
     pace = get_setting(conn, "kanji_pace")
-    register = pick_register(conn)
     retell = conn.execute("SELECT id FROM conversation_tasks WHERE title=?",
                           (RETELL_TITLE,)).fetchone()
-    task = pick_task(conn, register)
-    targets = select_targets(conn)
+    task = (_visible_task(conn, task_id) if task_id is not None
+            else pick_task(conn, pick_register(conn)))
+    content = LESSONS.get(task["title"])
+    lesson = vocab_lessons.plan_lesson(conn, content) if content else None
+    if lesson:
+        targets = vocab_lessons.practice_targets(conn, content, lesson["words"])
+        if lesson["words"]:
+            lesson["previous"] = vocab_lessons.practice_targets(conn, content, [])
+    else:
+        targets = select_targets(conn)
     return {
+        "lesson": lesson,
         "block_minutes": block,
         "srs": {"due_count": len(due_items(conn, limit=500)),
                 "lessons": next_lessons(conn, n=pace)},
         "conversation": {"task": {**task, "title_romaji": romanize(task["title"])},
-                         "targets": [{**t, "romaji": romanize(t["expression"])}
+                         "targets": [{**t, "romaji": kana_to_romaji(t["reading"]) if "reading" in t
+                                      else romanize(t["expression"])}
                                      for t in targets]},
         "fluency": {"timers": [120, 90, 60]},  # 4/3/2, spec section 5
         "retell_task_id": retell["id"],
@@ -528,11 +576,30 @@ async def session_retell(request: Request):
 
 
 @router.post("/session/input")
-async def session_input(request: Request):
+async def session_input(request: Request, body: VocabSelection | None = None):
+    conn = request.app.state.conn
+    words, topic = [], ""
+    if body:
+        topic = _visible_task(conn, body.task_id)["title"]
+        try:
+            words = vocab_lessons.lesson_words(conn, LESSONS[topic], body.target_ids)
+        except KeyError:
+            raise HTTPException(404, "no lesson for this scenario")
+        except ValueError as error:
+            raise HTTPException(422, str(error))
     try:
-        return await generate_passage(request.app.state.conn, request.app.state.llm)
+        passage = await generate_passage(conn, request.app.state.llm, topic=topic,
+                                         targets=[w["expression"] for w in words])
+        if passage["text"] or not words:
+            return passage
+        reason = passage["reason"]
     except LLMUnavailable:
-        raise HTTPException(503, "llm unavailable")
+        if not words:
+            raise HTTPException(503, "llm unavailable")
+        reason = "the local model is unavailable"
+    # A replay of the studied examples is not a generated, coverage-checked passage.
+    return {"source": "examples", "text": "".join(w["example"] for w in words),
+            "passes": None, "ratio": None, "reason": reason}
 
 
 @router.get("/tts")

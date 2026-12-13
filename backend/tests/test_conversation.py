@@ -54,7 +54,7 @@ async def test_turn_accepts_covered_reply(tmp_path):
 
 
 @pytest.mark.anyio
-async def test_turn_retries_then_falls_back(tmp_path):
+async def test_turn_retries_then_falls_back(tmp_path, caplog):
     conn = make_conn(tmp_path)
     seed_known(conn, ["映画", "見る"])
     hard = "その監督の演出は前衛的で素晴らしいですね"
@@ -64,6 +64,7 @@ async def test_turn_retries_then_falls_back(tmp_path):
     fallbacks = json.loads(conn.execute(
         "SELECT fallback_lines FROM conversation_tasks WHERE id=1").fetchone()["fallback_lines"])
     assert reply["text"] in fallbacks
+    assert 'Conversation retries exhausted' in caplog.text and hard not in caplog.text
 
 
 @pytest.mark.anyio

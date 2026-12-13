@@ -3,7 +3,8 @@
   import JapaneseText from './JapaneseText.svelte'
   import { getDue, answerReview, getItemDetail, playAudio, stopAudio } from './api.js'
   const settings = getContext('readingAids')
-  let { embedded = false } = $props()
+  /** @type {{embedded?: boolean, recall?: number[]}} */
+  let { embedded = false, recall = [] } = $props()
   /** @type {Array<{ item_type: string, item_id: string, direction: string }>} */
   let queue = $state([])
   const current = $derived(queue[0])
@@ -17,7 +18,7 @@
     loading = true
     revealed = false
     try {
-      queue = await getDue()
+      queue = await getDue(20, recall)
       requestId = current ? crypto.randomUUID() : null
       detail = null
       if (current) {
@@ -75,11 +76,11 @@
           {#if current.direction === 'production'}
             <p class="review-prompt">{detail.meaning}</p>
             {#if revealed}
-              <h1><JapaneseText text={detail.expression} center /></h1>
+              <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
             {/if}
           {:else}
-            <h1><JapaneseText text={detail.expression} center /></h1>
+            <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
             {#if revealed}
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
               <p>{detail.meaning}</p>

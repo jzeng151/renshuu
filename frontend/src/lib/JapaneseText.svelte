@@ -2,7 +2,7 @@
   import { getContext } from 'svelte'
   import { getFurigana } from './api.js'
 
-  let { text = '', assist = true, center = false } = $props()
+  let { text = '', assist = true, center = false, vocabIds = [] } = $props()
   const readingAids = getContext('readingAids')
   let annotation = $state(null)
   let request = 0
@@ -14,7 +14,7 @@
       return
     }
     try {
-      const result = await getFurigana(value, furiganaMode, romajiMode)
+      const result = await getFurigana(value, furiganaMode, romajiMode, vocabIds)
       if (current === request) annotation = result
     } catch (error) {
       if (current === request) annotation = null

@@ -18,6 +18,29 @@ def test_seed_has_coarse_n5_n4_groups(client):
     assert len(points) >= 20
 
 
+def test_conditionals_have_distinct_uses_and_examples_on_existing_decks(tmp_path, monkeypatch):
+    import json
+    from app.db import connect, init_db
+    from app.main import create_app
+    path = tmp_path / 'previous.db'
+    monkeypatch.setenv('APP_DB', str(path))
+    conn = connect(path)
+    init_db(conn)
+    conn.execute('INSERT INTO grammar_points VALUES (42, ?, 4, ?, ?)', (
+        '条件 〜たら・〜ば・〜と・〜なら', 'The four conditionals and their ranges.',
+        json.dumps(['安ければ買う。', '春になると暖かい。'], ensure_ascii=False)))
+    conn.execute("INSERT INTO grammar_points VALUES (43, '可能形', 4, 'my own notes', '[]')")
+    conn.commit()
+    conn.close()
+    for _ in range(2):
+        with TestClient(create_app()) as c:
+            point = c.get('/api/items/grammar/42').json()
+            assert all(pattern in point['explanation'] for pattern in ('たら', 'ば', 'と', 'なら'))
+            assert len(point['examples']) == 4
+            assert c.get('/api/items/grammar/43').json()['explanation'] == 'my own notes'
+            assert any(p['jlpt_level'] == 3 for p in c.get('/api/grammar').json())
+
+
 def test_authoring_roundtrip_and_duplicate_409(client):
     body = {"pattern": "〜わけではない", "jlpt_level": 3,
             "explanation": "partial negation: it is not that ...",

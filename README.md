@@ -85,6 +85,34 @@ on first use. Allow extra time for that first multi-gigabyte download. Use
 model. The initial vocabulary placement helps the conversation engine choose
 appropriate words; an unplaced learner may receive frequent fallback lines.
 
+## Practice a scenario
+
+1. Open **Session** and select a scenario, or keep **Automatic** for the weekly
+   mix of casual, polite, and business Japanese. Try **コンビニで買い物** first.
+2. In **Words**, listen to each example and try saying it with one detail
+   changed. **Add to reviews** schedules separate recognition and recall cards.
+   **Practice recall** puts the lesson's due speaking prompts first.
+   Skipping the lesson does not add cards or mark the words known. If you've
+   practiced this scenario before, you can still use the earlier words.
+3. Continue to listening and conversation. The same words become permitted
+   practice targets for this session. If the local model is down, placement
+   is too small, or no suitable passage is generated, listening reuses the
+   lesson examples and labels them as such. A **Scripted reply** is a prepared
+   line, not a live response to what you said. Retell the scenario without hints.
+4. Accept a correction after conversation to practice the corrected expression
+   in **Reviews**, including grammar and politeness corrections.
+
+Each of the six scenarios teaches six expressions, up to three at a time.
+Already-studied words fill any remaining practice slots. After both sets,
+the session revisits that scenario's upcoming recall cards. This is
+a starter curriculum, not a complete course. The new intermediate grammar
+notes are in **Grammar**. Level labels are study guidance, not official lists.
+
+For existing installations, back up `data/app.db` with the backend stopped.
+On launch the backend upgrades the schema and adds lessons to an imported deck;
+no reset or re-import is required. New placement results separate estimates
+from verified answers. Existing review history is not erased or reclassified.
+
 ## Choosing the conversation model
 
 The recommended model is Gemma 4 26B-A4B (QAT, Q4_0), all 128 experts, from
