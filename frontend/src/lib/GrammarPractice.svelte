@@ -1,34 +1,28 @@
-<script>
+<script lang="ts">
   import { onMount, tick } from 'svelte'
   import JapaneseText from './JapaneseText.svelte'
   import { questions } from './grammarPractice.js'
 
-  /** @typedef {(typeof questions)[number]['choices'][number]} Choice */
-  /** @type {{ onexit: () => void }} */
-  let { onexit } = $props()
+  type Choice = typeof questions[number]['choices'][number]
+  let { onexit }: { onexit: () => void } = $props()
   let index = $state(0)
-  /** @type {Choice | null} */
-  let choice = $state(null)
+  let choice = $state<Choice | null>(null)
   let question = $derived(questions[index])
   let answer = $derived(question.choices.find((option) => option.correct))
   let last = $derived(index === questions.length - 1)
-  /** @type {HTMLHeadingElement} */
-  let prompt
-  /** @type {HTMLDivElement | undefined} */
-  let feedback = $state()
+  let prompt: HTMLHeadingElement
+  let feedback = $state<HTMLDivElement>()
 
   onMount(() => prompt.focus())
 
-  /** @param {number} nextIndex */
-  async function showQuestion(nextIndex) {
+  async function showQuestion(nextIndex: number) {
     index = nextIndex
     choice = null
     await tick()
     prompt.focus()
   }
 
-  /** @param {Choice} option */
-  async function check(option) {
+  async function check(option: Choice) {
     choice = option
     await tick()
     feedback?.focus()

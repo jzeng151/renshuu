@@ -1,5 +1,4 @@
 <script>
-  // Keep the English parts of bilingual explanations in the page language.
   let { text = '' } = $props()
   const japanese = /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}々ー〜・]+)/u
 </script>

@@ -1,4 +1,5 @@
-<script>
+<script lang="ts">
+  import type { ReadingAids } from './lib/api'
   import { setContext } from 'svelte'
   import Reviews from './lib/Reviews.svelte'
   import Placement from './lib/Placement.svelte'
@@ -10,7 +11,7 @@
   import Dashboard from './lib/Dashboard.svelte'
   import About from './lib/About.svelte'
   import JapaneseText from './lib/JapaneseText.svelte'
-  import { getSetting, getTtsSpeakers, putSetting, stopAudio } from './lib/api.js'
+  import { getSetting, getTtsSpeakers, putSetting, stopAudio } from './lib/api'
   const TABS = [
     ['dashboard', 'Dashboard', Dashboard],
     ['session', 'Session', Session],
@@ -21,59 +22,75 @@
     ['grammar', 'Grammar', Grammar],
     ['kana', 'Kana', KanaCheck],
     ['about', 'About', About],
-  ]
-  let view = $state('dashboard')
+  ] as const
+  type View = typeof TABS[number][0]
+  let view = $state<View>('dashboard')
   let settingsOpen = $state(false)
   let settingError = $state('')
   let speakers = $state([{ id: 1, name: 'Default voice', style: '' }])
-  const settings = $state({ furiganaMode: 'unknown', romajiMode: 'unknown',
-                            ttsSpeed: 1.0, ttsSpeaker: 1, audioPlaying: false,
-                            audioNotice: '' })
+  const confirmed: ReadingAids = {
+    furiganaMode: 'unknown', romajiMode: 'unknown', ttsSpeed: 1, ttsSpeaker: 1,
+    audioPlaying: false, audioNotice: ''
+  }
+  const settings = $state({ ...confirmed })
   setContext('readingAids', settings)
   setContext('navigate', navigate)
-  const Current = $derived(TABS.find(([id]) => id === view)[2])
+  const Current = $derived(TABS.find(([id]) => id === view)?.[2] ?? Dashboard)
 
-  function navigate(next) {
+  function navigate(next: View) {
     stopAudio(settings)
     view = next
     settingsOpen = false
   }
 
+  const saved = new Set<keyof ReadingAids>()
+  const pending = new Map<keyof ReadingAids, Promise<void>>()
+
+  async function loadSetting<K extends keyof ReadingAids>(key: string, property: K) {
+    const { value } = await getSetting(key)
+    if (saved.has(property)) return
+    confirmed[property] = value
+    if (!pending.has(property)) settings[property] = value
+  }
+
   async function loadSettings() {
-    try {
-      const [furigana, romaji, speed, speaker] = await Promise.all([
-        getSetting('furigana_mode'), getSetting('romaji_mode'),
-        getSetting('tts_speed'), getSetting('tts_speaker'),
-      ])
-      settings.furiganaMode = furigana.value
-      settings.romajiMode = romaji.value
-      settings.ttsSpeed = speed.value
-      settings.ttsSpeaker = speaker.value
-    } catch (error) { /* defaults remain usable */ }
+    await Promise.allSettled([
+      loadSetting('furigana_mode', 'furiganaMode'), loadSetting('romaji_mode', 'romajiMode'),
+      loadSetting('tts_speed', 'ttsSpeed'), loadSetting('tts_speaker', 'ttsSpeaker'),
+    ])
     try {
       const available = await getTtsSpeakers()
       speakers = available.some((voice) => voice.id === settings.ttsSpeaker)
         ? available
         : [{ id: settings.ttsSpeaker, name: 'Current voice', style: '' }, ...available]
-    } catch (error) { /* VOICEVOX may be offline; keep the saved voice */ }
+    } catch {}
     try {
       const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-      const saved = await getSetting('timezone')
-      if (timezone && saved.value !== timezone) await putSetting('timezone', timezone)
-    } catch (error) { /* local dates fall back to the backend default */ }
+      const current = await getSetting('timezone')
+      if (timezone && current.value !== timezone) await putSetting('timezone', timezone)
+    } catch {}
   }
   loadSettings()
 
-  async function saveSetting(key, property, value) {
-    const previous = settings[property]
+  function saveSetting<K extends keyof ReadingAids>(key: string, property: K, value: ReadingAids[K]) {
     settings[property] = value
     settingError = ''
-    try {
-      await putSetting(key, value)
-    } catch (error) {
-      settings[property] = previous
-      settingError = 'Could not save settings.'
-    }
+    const prior = pending.get(property) ?? Promise.resolve()
+    const write = prior.then(async () => {
+      try {
+        await putSetting(key, value)
+        confirmed[property] = value
+        saved.add(property)
+      } catch {
+        if (pending.get(property) === write) {
+          settings[property] = confirmed[property]
+          settingError = 'Could not save settings.'
+        }
+      } finally {
+        if (pending.get(property) === write) pending.delete(property)
+      }
+    })
+    pending.set(property, write)
   }
 </script>
 

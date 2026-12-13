@@ -1,13 +1,15 @@
 import { test, expect } from '@playwright/test'
 
 test('try grammar in context, compare a near miss, and return to the point list', async ({ page }) => {
-  /** @param {string} name */
   const button = (name) => page.getByRole('button', { name, exact: true })
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/')
   await button('Grammar').click()
   const conditionals = page.locator('details').filter({ hasText: 'predictable result' })
+  await expect(conditionals.locator('summary rt').first()).toBeAttached()
+  await expect(conditionals.locator('p rt')).toHaveCount(0)
   await conditionals.locator('summary').click()
+  await expect(conditionals.locator('p rt').first()).toBeVisible()
   await expect(conditionals.locator('p').first().locator('[lang="ja"]')).toHaveText(['〜たら', '〜ば', '〜と', '〜なら'])
   await page.getByLabel('Grammar pattern').fill('下書き')
   await expect(button('Practice in context')).toBeVisible()

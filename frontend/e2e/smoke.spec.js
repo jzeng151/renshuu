@@ -5,13 +5,15 @@ async function selectTab(page, name) {
 }
 
 test('dashboard is the landing view and header navigation is direct', async ({ page }) => {
+  const browserTimezone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
+  const oldTimezone = browserTimezone === 'Asia/Tokyo' ? 'Etc/UTC' : 'Asia/Tokyo'
   let savedTimezone
   await page.route('**/api/settings/timezone', (route) => {
     if (route.request().method() === 'PUT') {
       savedTimezone = route.request().postDataJSON().value
       return route.fulfill({ json: { key: 'timezone', value: savedTimezone } })
     }
-    return route.fulfill({ json: { key: 'timezone', value: 'Pacific/Honolulu' } })
+    return route.fulfill({ json: { key: 'timezone', value: oldTimezone } })
   })
   await page.route('**/api/dashboard', (route) => route.fulfill({ json: {
     fluency: [
@@ -25,7 +27,6 @@ test('dashboard is the landing view and header navigation is direct', async ({ p
     week_minutes: { srs: 38, input: 41, conversation: 46, fluency: 43 },
   } }))
   await page.goto('/')
-  const browserTimezone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
   await expect.poll(() => savedTimezone).toBe(browserTimezone)
   await expect(page.getByRole('button', { name: 'Dashboard', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { name: 'Ready to practice?' })).toBeVisible()
@@ -41,10 +42,18 @@ test('dashboard is the landing view and header navigation is direct', async ({ p
 })
 
 test('first-run placement completes', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.plays = []
+    window.Audio = class {
+      constructor(url) { this.url = url }
+      async play() { window.plays.push(this) }
+      pause() { this.paused = true }
+    }
+  })
   let answered = 0
   let requestedPerLevel
   const state = () => ({ session_id: 1, answered, max_items: 310,
-    item: { index: answered, reading: `ことば${answered}`, choices: ['one', 'two', 'three', 'four'] } })
+    item: { index: answered, reading: ['えき', 'そら', 'あめ'][answered], choices: ['one', 'two', 'three', 'four'] } })
   await page.route('**/api/placement/start', (route) => {
     requestedPerLevel = route.request().postDataJSON().per_level
     return route.fulfill({ json: state() })
@@ -55,32 +64,44 @@ test('first-run placement completes', async ({ page }) => {
       ? { done: true, result: { status: 'finished', per_level: {}, false_alarm_rate: 0 } }
       : state() })
   })
-  await page.route('**/api/tts*', (route) => route.abort())
   await page.goto('/')
   await selectTab(page, 'Placement')
   await page.getByRole('button', { name: 'Start placement' }).click()
   const dont = page.getByRole('button', { name: "Don't know" })
   const finished = page.getByText('Placement finished')
   await expect(dont).toBeVisible()
-  for (let n = 0; n < 3; n++) await dont.click()
+  await page.evaluate(() => window.plays[0].onended())
+  const replay = page.getByRole('button', { name: 'もう一度聞く' })
+  await expect(replay).toBeEnabled()
+  await replay.click()
+  await page.getByRole('button', { name: 'Know it' }).click()
+  await page.getByRole('button', { name: 'one' }).click()
+  await expect(page.getByRole('heading', { name: 'そら' })).toBeVisible()
+  await dont.click()
+  await expect(page.getByRole('heading', { name: 'あめ' })).toBeVisible()
+  await dont.click()
   await expect(finished).toBeVisible()
   expect(requestedPerLevel).toBe(60)
+  expect(await page.evaluate(() => window.plays.map(a => new URL(a.url, location.href).searchParams.get('text'))))
+    .toEqual(['えき', 'えき', 'そら', 'あめ'])
 })
 
 test('kanji stroke order draws visible paths in sequence', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.route('**/api/kanji/*/svg', (route) => route.fulfill({
     contentType: 'image/svg+xml',
     body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 109 109" onload="alert(1)">
       <script>alert(1)</script><foreignObject><p>unsafe</p></foreignObject>
       <g style="fill:url(javascript:alert(1))"><path d="M10 10L90 90" onmouseover="alert(1)"/></g>
+      <path d="M90 10L10 90"/>
     </svg>`,
   }))
   await page.goto('/')
   await selectTab(page, 'Kanji')
   const strokeOrder = page.getByRole('button', { name: 'Stroke order' })
-  const lessonPosition = page.locator('main > p').first()
-  await expect(lessonPosition).toContainText(/· (component|kanji)/)
-  for (let step = 0; step < 10 && !await lessonPosition.textContent().then((text) => text.includes('· kanji')); step++) {
+  const lessonPosition = page.getByRole('paragraph').filter({ hasText: /· (component|kanji)/ })
+  await expect(lessonPosition).toBeVisible()
+  while ((await lessonPosition.innerText()).includes('· component')) {
     await page.getByRole('button', { name: 'Next' }).click()
   }
   await expect(strokeOrder).toBeVisible()
@@ -89,13 +110,24 @@ test('kanji stroke order draws visible paths in sequence', async ({ page }) => {
   const firstStroke = page.locator('.kvg path').first()
   expect(await firstStroke.evaluate((path) => getComputedStyle(path).stroke))
     .toBe(await page.evaluate(() => getComputedStyle(document.documentElement).color))
-  await strokeOrder.click()
+  const strokes = await strokeOrder.evaluate(button => {
+    button.click()
+    return [...document.querySelectorAll('.kvg path')].map(path => {
+      const [animation] = path.getAnimations()
+      animation.pause()
+      const { delay, duration } = animation.effect.getTiming()
+      return { delay, duration }
+    })
+  })
   await expect(page.getByRole('button', { name: 'Drawing…' })).toBeDisabled()
-  expect(await firstStroke.evaluate((path) => path.getAnimations().length)).toBe(1)
+  expect(strokes).toHaveLength(2)
+  expect(strokes[0].duration).toBeGreaterThan(0)
+  expect(strokes[1].delay).toBeGreaterThanOrEqual(strokes[0].delay + strokes[0].duration)
+  await page.locator('.kvg').evaluate(el => el.getAnimations({ subtree: true }).forEach(a => a.finish()))
+  await expect(strokeOrder).toBeEnabled()
 })
 
 test('review retry reuses its idempotency key', async ({ page }) => {
-  // On a phone accessing the app over LAN HTTP, only getRandomValues is available.
   await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }))
   let answered = false
   const requests = []
@@ -116,7 +148,6 @@ test('review retry reuses its idempotency key', async ({ page }) => {
   await expect(page.getByRole('button', { name: '答えを見る' })).toBeVisible()
   await page.getByRole('button', { name: '答えを見る' }).click()
   await page.getByRole('button', { name: 'できた' }).click()
-  // JapaneseText renders both the annotated text and a screen-reader copy.
   await expect(page.getByRole('paragraph').filter({ hasText: '記録できませんでした。' })).toBeVisible()
   await page.getByRole('button', { name: 'できた' }).click()
   await expect(page.getByRole('paragraph').filter({ hasText: '今日の復習はありません。' })).toBeVisible()
@@ -124,7 +155,7 @@ test('review retry reuses its idempotency key', async ({ page }) => {
   expect(requests[1].request_id).toBe(requests[0].request_id)
 })
 
-test('conversation blocks overlapping transcription and releases the microphone on navigation', async ({ page }) => {
+async function fakeMicrophone(page) {
   await page.addInitScript(() => {
     window.__microphone = { opened: 0, stopped: 0 }
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
@@ -146,6 +177,29 @@ test('conversation blocks overlapping transcription and releases the microphone 
     }
     Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: FakeMediaRecorder })
   })
+}
+
+test('finishing a retell releases the microphone without sending the unfinished recording', async ({ page }) => {
+  await fakeMicrophone(page)
+  const uploads = []
+  await page.route('**/api/asr', route => {
+    uploads.push(route.request())
+    return route.abort()
+  })
+  await page.goto('/')
+  await selectTab(page, 'Session')
+  await page.getByRole('button', { name: '練習を始める' }).click()
+  await page.getByRole('button', { name: /流暢さ/ }).click()
+  await page.getByRole('button', { name: /ラウンド 1/ }).click()
+  await expect(page.getByRole('button', { name: 'ここで止める' })).toBeVisible()
+  await page.getByRole('button', { name: '練習を終える' }).click()
+  await expect(page.getByText('Session logged')).toBeVisible()
+  expect(await page.evaluate(() => window.__microphone)).toEqual({ opened: 1, stopped: 1 })
+  expect(uploads).toHaveLength(0)
+})
+
+test('conversation blocks overlapping transcription and releases the microphone on navigation', async ({ page }) => {
+  await fakeMicrophone(page)
   let releaseAsr
   const asrGate = new Promise((resolve) => { releaseAsr = resolve })
   let asrRequests = 0
@@ -180,12 +234,56 @@ test('conversation blocks overlapping transcription and releases the microphone 
   await expect.poll(() => page.evaluate(() => window.__microphone)).toEqual({ opened: 2, stopped: 2 })
 })
 
+for (const first of ['load', 'save']) {
+  test(`failed speed change restores the saved speed when ${first} finishes first`, async ({ page }) => {
+    let releaseLoad, releaseSave
+    const loading = new Promise(resolve => { releaseLoad = resolve })
+    const saving = new Promise(resolve => { releaseSave = resolve })
+    await page.route('**/api/settings/tts_speed', async route => {
+      if (route.request().method() === 'GET') {
+        await loading
+        return route.fulfill({ json: { key: 'tts_speed', value: 0.75 } })
+      }
+      await saving
+      return route.fulfill({ status: 503 })
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Settings' }).click()
+    const speed = page.getByLabel(/Speed/)
+    const loaded = page.waitForRequest('**/api/tts/speakers')
+    await speed.selectOption('1.1')
+    if (first === 'load') {
+      releaseLoad()
+      await loaded
+      await expect(speed).toHaveValue('1.1')
+    }
+    releaseSave()
+    await expect(page.getByText('Could not save settings.')).toBeVisible()
+    releaseLoad()
+    await loaded
+    await expect(speed).toHaveValue('0.75')
+  })
+}
+
 test('text-mode session runs end to end degraded', async ({ page }) => {
+  let releaseSpeed
+  const initialSpeed = new Promise(resolve => { releaseSpeed = resolve })
+  await page.route('**/api/settings/tts_speed', async route => {
+    if (route.request().method() !== 'GET') return route.continue()
+    await initialSpeed
+    await route.fulfill({ json: { key: 'tts_speed', value: 1 } })
+  })
   let releaseAudio
   const audioGate = new Promise((resolve) => { releaseAudio = resolve })
-  let audioRequests = 0
+  await page.addInitScript(() => {
+    const play = HTMLMediaElement.prototype.play
+    window.playbacks = 0
+    HTMLMediaElement.prototype.play = function () {
+      window.playbacks++
+      return play.call(this)
+    }
+  })
   await page.route(/\/api\/tts\?/, async (route) => {
-    audioRequests += 1
     await audioGate
     await route.abort()
   })
@@ -196,13 +294,12 @@ test('text-mode session runs end to end degraded', async ({ page }) => {
   await selectTab(page, 'Session')
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByLabel(/Speed/).selectOption('1.1')
+  releaseSpeed()
   await page.getByLabel(/Speaker/).selectOption('3')
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('button', { name: '練習を始める' }).click()
   await expect(page.getByRole('heading', { name: 'きょうの ことば・復習' })).toBeVisible()
   await page.getByRole('button', { name: /会話/ }).click()
-  // conversation auto-starts from the plan; with no Ollama the partner speaks
-  // its opening and every reply is a template fallback line
   const draft = page.getByPlaceholder('返事を書く')
   await expect(draft).toBeVisible()
   const replay = page.getByRole('button', { name: 'もう一度聞く' }).first()
@@ -214,8 +311,7 @@ test('text-mode session runs end to end degraded', async ({ page }) => {
   expect(audioUrl.searchParams.get('speaker')).toBe('3')
   await expect(replay).toBeDisabled()
   await replay.click({ force: true })
-  await page.waitForTimeout(50)
-  expect(audioRequests).toBe(1)
+  expect(await page.evaluate(() => window.playbacks)).toBe(1)
   releaseAudio()
   await draft.fill('こんにちは')
   await page.getByRole('button', { name: '送る' }).click()

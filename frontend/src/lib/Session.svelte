@@ -1,23 +1,21 @@
-<script>
+<script lang="ts">
+  import type { DashboardData, Metrics, ReadingAids, Segment, SessionPlan, Task } from './api'
   import { getContext, onDestroy } from 'svelte'
+  import { record, discardRecording, releaseMicrophone } from './recording'
   import Reviews from './Reviews.svelte'
   import VocabLesson from './VocabLesson.svelte'
   import KanjiLessons from './KanjiLessons.svelte'
   import Conversation from './Conversation.svelte'
   import JapaneseText from './JapaneseText.svelte'
   import { getSessionPlan, getConversationTasks, completeVocab, generateInput, logSession, playAudio, stopAudio,
-           transcribe, postMetrics, startRetell, getDashboard } from './api.js'
-  const settings = getContext('readingAids')
+           transcribe, postMetrics, startRetell, getDashboard } from './api'
+  const settings = getContext<ReadingAids>('readingAids')
   let minutes = $state(40)
-  /** @typedef {{id: number, expression: string}} Target */
-  /** @type {{conversation: {task: {id: number, title: string}, targets: Target[]}, lesson: {words: Target[], previous?: Target[], goal: string, retell: string} | null, fluency: {timers: number[]}, block_minutes: number} | null} */
-  let plan = $state(null)
+  let plan = $state<SessionPlan | null>(null)
   let block = $state(0), loadFailed = $state(false)
-  let dashboard = $state(null), studyMode = $state('reviews')
-  /** @type {{id: number, title: string}[]} */
-  let tasks = $state([])
-  /** @type {number|null} */
-  let taskId = $state(null)
+  let dashboard = $state<DashboardData | null>(null), studyMode = $state('reviews')
+  let tasks = $state<Task[]>([])
+  let taskId = $state<number | null>(null)
   let wordIndex = $state(0), saved = $state(false), saving = $state(false), saveFailed = $state(false)
   let loadingPlan = $state(false), loadingPassage = $state(false)
   let conversationPhase = $state('chat')
@@ -26,7 +24,6 @@
     task_id: plan.conversation.task.id,
     target_ids: plan.lesson.words.map((t) => t.id),
   } : null)
-  // Before saving, only previously studied words are eligible for practice.
   const targets = $derived.by(() => hasLesson && !saved ? plan?.lesson?.previous ?? [] : plan?.conversation.targets ?? [])
   const practice = $derived.by(() => plan?.lesson && targets.length ? {
     task_id: plan.conversation.task.id,
@@ -39,18 +36,21 @@
     catch (e) { tasksFailed = true }
   }
   loadTasks()
-  let blockStart = null, mins = { srs_min: 0, input_min: 0, conversation_min: 0, fluency_min: 0 }
-  const KEYS = ['srs_min', 'input_min', 'conversation_min', 'fluency_min']
-  let remaining = $state(0), ticker = null
-  // input block
-  /** @type {{text: string|null, source?: string, passes: boolean|null, reason?: string, ratio: number|null}|null} */
-  let passage = $state(null)
+  let blockStart: number | null = null
+  const mins = { srs_min: 0, input_min: 0, conversation_min: 0, fluency_min: 0 }
+  const KEYS = ['srs_min', 'input_min', 'conversation_min', 'fluency_min'] as const
+  let remaining = $state(0), ticker: ReturnType<typeof setInterval> | undefined
+  let passage = $state<{
+    text: string | null, source?: string, passes: boolean | null, reason?: string, ratio: number | null
+  } | null>(null)
   let passageFailed = $state(false)
-  // fluency block
-  let timers = $state([120, 90, 60]), round = $state(0), tRemain = $state(0), tTicker = null
-  let recording = $state(false), transcribing = $state(false), starting = $state(false), rec = null, segments = [], retellId = null
-  let mediaStream = null, asrController = null, recordingRun = 0, destroyed = false
-  let fluencyResult = $state(null), fluencyFailed = $state(false)
+  let timers = $state([120, 90, 60]), round = $state(0), tRemain = $state(0), tTicker: ReturnType<typeof setInterval> | undefined
+  let recording = $state(false), transcribing = $state(false), starting = $state(false)
+  let rec: MediaRecorder | null = null, retellId: number | null = null
+  const segments: Segment[] = []
+  let asrController: AbortController | null = null
+  let recordingRun = 0, destroyed = false
+  let fluencyResult = $state<Metrics | null>(null), fluencyFailed = $state(false)
   let logged = $state(false), logFailed = $state(false)
 
   async function start() {
@@ -81,17 +81,21 @@
     } catch (e) { saveFailed = true }
     finally { saving = false }
   }
-  function enter(b) {
+  function finishBlock() {
+    if (blockStart !== null) mins[KEYS[block]] += (Date.now() - blockStart) / 60000
+    blockStart = null
+    clearInterval(ticker)
+  }
+  function enter(b: number) {
     if (!plan || saving || conversationPhase === 'saving') return
     if (b !== block) {
       conversationPhase = 'chat'
       cancelRecording()
       stopAudio(settings)
     }
-    if (blockStart !== null) mins[KEYS[block]] += (Date.now() - blockStart) / 60000
+    finishBlock()
     block = b
     blockStart = Date.now()
-    clearInterval(ticker)
     remaining = Math.round(plan.block_minutes * 60)
     ticker = setInterval(() => { if (remaining > 0) remaining -= 1 }, 1000)
   }
@@ -119,6 +123,7 @@
   }
   async function recStart() {
     if (recording || transcribing || starting) return
+    fluencyFailed = false
     starting = true
     const run = ++recordingRun
     if (!retellId) {
@@ -138,57 +143,48 @@
       return
     }
     if (destroyed || run !== recordingRun || block !== 3) {
-      stream.getTracks().forEach((track) => track.stop())
+      releaseMicrophone(stream)
       return
     }
-    mediaStream = stream
-    let recorder
     try {
-      const options = MediaRecorder.isTypeSupported?.('audio/webm') ? { mimeType: 'audio/webm' } : undefined
-      recorder = new MediaRecorder(stream, options)
-    } catch (error) {
-      stream.getTracks().forEach((track) => track.stop())
-      mediaStream = null
-      starting = false
+      rec = record(stream, audio => finishRound(audio, run))
+      recording = true
+      startTimer()
+    } catch {
       fluencyFailed = true
-      return
+    } finally {
+      starting = false
     }
-    rec = recorder
-    const chunks = []
-    recorder.ondataavailable = (e) => chunks.push(e.data)
-    recorder.onstop = async () => {
-      stream.getTracks().forEach((t) => t.stop())
-      if (mediaStream === stream) mediaStream = null
-      if (rec === recorder) rec = null
-      if (destroyed || run !== recordingRun) return
-      transcribing = true
-      const controller = new AbortController()
-      asrController = controller
-      try {
-        const r = await transcribe(new Blob(chunks, { type: 'audio/webm' }), controller.signal)
-        if (destroyed || run !== recordingRun) return
-        if (r.words?.length) segments.push(r.words)
-      } catch (e) { /* keep going; metrics just lose this round */ }
-      if (destroyed || run !== recordingRun) return
-      if (round + 1 < timers.length) { round += 1 }
-      else if (segments.length) {
-        try { fluencyResult = await postMetrics(retellId, segments) }
-        catch (e) { fluencyFailed = true }
+  }
+  async function finishRound(audio: Blob, run: number) {
+    if (destroyed || run !== recordingRun) return
+    rec = null
+    recording = false
+    clearInterval(tTicker)
+    transcribing = true
+    const controller = new AbortController()
+    asrController = controller
+    try {
+      const result = await transcribe(audio, controller.signal)
+      if (run === recordingRun && result.words?.length) segments.push(result.words)
+    } catch {
+      if (run === recordingRun) {
+        fluencyFailed = true
+        transcribing = false
       }
-      if (!destroyed && run === recordingRun) transcribing = false
-    }
-    try {
-      recorder.start(); recording = true; starting = false
-    } catch (error) {
-      recorder.onstop = null
-      stream.getTracks().forEach((track) => track.stop())
-      mediaStream = null
-      rec = null
-      starting = false
-      fluencyFailed = true
       return
+    } finally {
+      if (asrController === controller) asrController = null
     }
-    startTimer()
+    if (destroyed || run !== recordingRun) return
+    if (round + 1 < timers.length) round += 1
+    else if (segments.length && retellId !== null) {
+      try {
+        const result = await postMetrics(retellId, segments)
+        if (run === recordingRun) fluencyResult = result
+      } catch { if (run === recordingRun) fluencyFailed = true }
+    }
+    if (run === recordingRun) transcribing = false
   }
   function stopRec() {
     if (rec && recording) { transcribing = true; recording = false; rec.stop() }
@@ -198,12 +194,7 @@
     recordingRun += 1
     asrController?.abort()
     asrController = null
-    if (rec && rec.state !== 'inactive') {
-      rec.onstop = null
-      rec.stop()
-    }
-    mediaStream?.getTracks().forEach((track) => track.stop())
-    mediaStream = null
+    discardRecording(rec)
     rec = null
     recording = false
     transcribing = false
@@ -211,13 +202,13 @@
     clearInterval(tTicker)
   }
   async function finish() {
-    enter(block)  // flush the last block's minutes
-    clearInterval(ticker)
+    cancelRecording()
+    finishBlock()
     const rounded = Object.fromEntries(KEYS.map((k) => [k, Math.round(mins[k] * 10) / 10]))
     try { await logSession(rounded); logged = true; logFailed = false }
     catch (e) { logFailed = true }
   }
-  const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+  const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   const strandNames = ['復習', '入力', '会話', '流暢さ']
   const sectionTitles = $derived([
     'きょうの ことば・復習',

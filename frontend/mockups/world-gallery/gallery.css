@@ -529,7 +529,6 @@ noscript {
   background: #7b241d;
 }
 
-/* Shared language for the mock renderer. World-specific variables belong on .world-mock. */
 .world-mock {
   --ground: #f4f0e5;
   --surface: #e7e0d0;
@@ -1172,7 +1171,6 @@ noscript {
 .coordinate-rail i { width: 10px; height: 1px; background: var(--ground); }
 .package-seal { top: 64px; right: 24px; padding: 8px; border: 1px solid var(--accent-2); color: var(--accent-2); font: 0.65rem var(--data); }
 
-/* Archetypes change composition, not only color. */
 .world-mock[data-archetype="poster"] .mock-shell,
 .world-mock[data-archetype="editorial"] .mock-shell,
 .world-mock[data-archetype="manual"] .mock-shell {

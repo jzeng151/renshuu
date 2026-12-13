@@ -1,13 +1,15 @@
-<script>
+<script lang="ts">
+  import type { GrammarPoint } from './api'
   import JapaneseText from './JapaneseText.svelte'
   import GrammarPractice from './GrammarPractice.svelte'
   import Gloss from './Gloss.svelte'
-  import { getGrammar, addGrammar, postGrammarChecklist } from './api.js'
-  let points = $state([]), loadFailed = $state(false)
-  let mode = $state('list')  // list | checklist | practice
-  let checked = $state({})
+  import { getGrammar, addGrammar, postGrammarChecklist } from './api'
+  let points = $state<GrammarPoint[]>([]), loadFailed = $state(false)
+  let mode = $state('list')
+  let checked = $state<Record<number, boolean>>({})
+  let expanded = $state<Record<number, boolean>>({})
   let draft = $state({ pattern: '', jlpt_level: 3, explanation: '', examples: '' })
-  let saved = $state(null)
+  let saved = $state<string | null>(null)
   async function load() {
     try { points = await getGrammar(); loadFailed = false }
     catch (e) { loadFailed = true }
@@ -57,12 +59,12 @@
 {:else}
   <button onclick={() => (mode = 'checklist')}>First-run checklist</button>
   <h2>Grammar points</h2>
-  {#each points as p}
-    <details>
+  {#each points as p (p.id)}
+    <details bind:open={expanded[p.id]}>
       <summary><JapaneseText text={p.pattern} /> (N{p.jlpt_level})</summary>
       <p><Gloss text={p.explanation} /></p>
       {#each p.examples as ex}
-        <p><JapaneseText text={ex} /></p>
+        <p><JapaneseText text={ex} assist={!!expanded[p.id]} /></p>
       {/each}
     </details>
   {/each}

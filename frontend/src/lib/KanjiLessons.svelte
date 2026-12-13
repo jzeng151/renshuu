@@ -1,22 +1,25 @@
-<script>
+<script lang="ts">
+  import type { ItemDetail, KanjiLesson } from './api'
   import JapaneseText from './JapaneseText.svelte'
   import { getKanjiLessons, getItemDetail, completeLessons, getSetting, putSetting,
-           getPacePreview } from './api.js'
-  let lessons = $state([]), i = $state(0), detail = $state(null), svg = $state(null)
+           getPacePreview } from './api'
+  let lessons = $state<KanjiLesson[]>([]), i = $state(0)
+  let detail = $state<ItemDetail | null>(null)
+  let svg = $state<string | null>(null)
   let loadFailed = $state(false), finished = $state(false), finishFailed = $state(false)
-  let pace = $state(7), preview = $state(null), paceSaved = $state(false)
-  let svgEl = $state(null), animating = $state(false)
+  let pace = $state(7), preview = $state<{ projected_kanji_reviews_per_day: number } | null>(null), paceSaved = $state(false)
+  let svgEl = $state<HTMLDivElement>(), animating = $state(false)
   const svgElements = new Set(['svg', 'g', 'path', 'text'])
   const svgAttributes = new Set([
     'width', 'height', 'viewBox', 'preserveAspectRatio', 'id', 'd',
     'transform', 'x', 'y', 'dx', 'dy',
   ])
-  function sanitizeSvg(raw) {
+  function sanitizeSvg(raw: string) {
     const start = raw.indexOf('<svg')
     if (start < 0) return null
     const parsed = new DOMParser().parseFromString(raw.slice(start), 'image/svg+xml')
     if (parsed.querySelector('parsererror') || parsed.documentElement.localName !== 'svg') return null
-    const copy = (source) => {
+    const copy = (source: Element): SVGElement | null => {
       if (!svgElements.has(source.localName)) return null
       const target = document.createElementNS('http://www.w3.org/2000/svg', source.localName)
       for (const { name, value } of source.attributes) {
@@ -26,8 +29,8 @@
       }
       for (const child of source.childNodes) {
         if (child.nodeType === Node.TEXT_NODE && source.localName === 'text') {
-          target.append(child.textContent)
-        } else if (child.nodeType === Node.ELEMENT_NODE) {
+          target.append(child.textContent ?? '')
+        } else if (child instanceof Element) {
           const cleanChild = copy(child)
           if (cleanChild) target.append(cleanChild)
         }
@@ -35,6 +38,7 @@
       return target
     }
     const clean = copy(parsed.documentElement)
+    if (!clean) return null
     clean.setAttribute('aria-hidden', 'true')
     clean.setAttribute('focusable', 'false')
     return clean.outerHTML
@@ -53,7 +57,7 @@
     const l = lessons[i]
     if (!l) return
     try {
-      detail = await getItemDetail(l.kind === 'kanji' ? 'kanji' : 'component', l.target)
+      detail = await getItemDetail(l.kind, l.target)
     } catch (e) { detail = null }
     if (l.kind === 'kanji') {
       try {
@@ -92,7 +96,7 @@
       } catch (e) { finishFailed = true }
     }
   }
-  async function previewPace(p) {
+  async function previewPace(p: number) {
     pace = p
     try { preview = await getPacePreview(p) } catch (e) { preview = null }
   }
@@ -117,7 +121,7 @@
       {animating ? 'Drawing…' : 'Stroke order'}
     </button>
   {/if}
-  {#if detail && lessons[i].kind === 'kanji'}
+  {#if detail?.item_type === 'kanji' && lessons[i].kind === 'kanji'}
     <p>{detail.meanings.join(', ')}</p>
     <p><JapaneseText text={`音: ${detail.on_readings.join('、')} · 訓: ${detail.kun_readings.join('、')}`} /></p>
     <p><JapaneseText text={`部品: ${detail.components.join('、')}`} /></p>
@@ -127,7 +131,7 @@
         <p><JapaneseText text={`${v.expression}（${v.reading}）`} /> - {v.meaning}</p>
       {/each}
     {/if}
-  {:else if detail && lessons[i].kind === 'component'}
+  {:else if detail?.item_type === 'component' && lessons[i].kind === 'component'}
     {#if detail.meanings?.length}<p>{detail.meanings.join(', ')}</p>{/if}
     <p>Component · {detail.strokes} strokes</p>
   {/if}
@@ -139,7 +143,7 @@
 
 <h3>Pace</h3>
 <input type="range" min="3" max="15" value={pace}
-       oninput={(e) => previewPace(Number(e.target.value))} />
+       oninput={(e) => previewPace(Number(e.currentTarget.value))} />
 <span>{pace}/day</span>
 {#if preview}
   <p>Projected: about {preview.projected_kanji_reviews_per_day} kanji reviews/day at steady state.</p>

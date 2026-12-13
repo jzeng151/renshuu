@@ -1,14 +1,25 @@
-<script>
-  import { getContext } from 'svelte'
+<script lang="ts">
+  import type { ReadingAids } from './api'
+  import { getContext, untrack } from 'svelte'
   import JapaneseText from './JapaneseText.svelte'
-  import { startPlacement, answerPlacement, playAudio } from './api.js'
-  const settings = getContext('readingAids')
-  let session = $state(null), result = $state(null)
+  import { startPlacement, answerPlacement, playAudio, stopAudio } from './api'
+  const settings = getContext<ReadingAids>('readingAids')
+  type Session = {
+    session_id: number, answered: number, max_items: number, resumed?: boolean,
+    item: { index: number, reading: string, choices: string[] }
+  }
+  type Result = {
+    status: string, false_alarm_rate: number,
+    per_level: Record<string, { tested_count: number, verified_count: number, ratio: number }>
+  }
+  let session = $state<Session | null>(null), result = $state<Result | null>(null)
   let busy = $state(false), confirming = $state(false)
-  // spec section 7: placement is presented as audio + kana only, never kanji
-  const speak = (text) => playAudio(settings, text)
+  const speak = (text: string) => playAudio(settings, text)
   $effect(() => {
-    if (session?.item && !result) speak(session.item.reading)
+    const item = session?.item
+    if (!item) return
+    untrack(() => speak(item.reading))
+    return () => stopAudio(settings)
   })
   async function begin() {
     const next = await startPlacement()
@@ -16,8 +27,8 @@
     session = result ? null : next
     confirming = false
   }
-  async function mark(known, choice = null) {
-    if (busy) return
+  async function mark(known: boolean, choice: number | null = null) {
+    if (busy || !session) return
     busy = true
     try {
       const next = await answerPlacement(session.session_id, session.item.index, known, choice)
@@ -60,7 +71,7 @@
 {:else if session}
   <p>{session.answered + 1} / up to {session.max_items}{#if session.resumed} · resumed{/if}</p>
   <h1 style="font-size:3rem"><JapaneseText text={session.item.reading} center /></h1>
-  <button onclick={() => speak(session.item.reading)} disabled={settings.audioPlaying}>
+  <button onclick={() => session && speak(session.item.reading)} disabled={settings.audioPlaying}>
     <JapaneseText text="もう一度聞く" center />
   </button>
   {#if confirming}
@@ -77,6 +88,6 @@
     <button onclick={() => mark(false)} disabled={busy}>Don't know</button>
   {/if}
 {:else}
-  <p>About 312 audio prompts across all levels. Progress resumes automatically.</p>
+  <p>Up to 310 audio prompts across all levels. Progress resumes automatically.</p>
   <button onclick={begin}>Start placement</button>
 {/if}
