@@ -1,6 +1,8 @@
 import json
+
 import httpx
 import pytest
+
 from app.speech.llm import LLMClient, LLMUnavailable
 
 
@@ -65,9 +67,10 @@ async def test_chat_json_invalid_payload_raises_unavailable():
 
 
 @pytest.mark.anyio
-async def test_malformed_envelope_raises_unavailable():
+@pytest.mark.parametrize('envelope', [{"unexpected": True}, {"message": {"content": None}}])
+async def test_malformed_envelope_raises_unavailable(envelope):
     def handler(request):
-        return httpx.Response(200, json={"unexpected": True})
+        return httpx.Response(200, json=envelope)
     client = make_client(handler)
     with pytest.raises(LLMUnavailable):
         await client.chat([{"role": "user", "content": "hi"}])

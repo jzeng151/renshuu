@@ -1,13 +1,15 @@
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 import httpx
 import pytest
+
 from app.db import connect, init_db
 from app.engine.fsrs_scheduler import due_items, review_item
+from app.engine.grader import GRADER_SCHEMA, VALID_TYPES, accept_error, grade_attempt
 from app.engine.scenarios import seed_scenarios
-from app.engine.grader import grade_attempt, accept_error, GRADER_SCHEMA, VALID_TYPES
-from app.speech.llm import LLMClient
+from app.speech.llm import LLMClient, LLMUnavailable
 
 GRADE_JSON = json.dumps({
     "errors": [
@@ -51,8 +53,11 @@ async def test_grade_requests_grader_schema(tmp_path):
     llm = LLMClient(base_url="http://test", transport=httpx.MockTransport(handler))
     await grade_attempt(conn, attempt_id=1, llm=llm)
     assert sent == [GRADER_SCHEMA]
-    assert GRADER_SCHEMA["required"] == ["errors", "register_ok"]
-    assert set(GRADER_SCHEMA["properties"]["errors"]["items"]["properties"]["type"]["enum"]) == VALID_TYPES
+    schema = sent[0]
+    assert set(schema["required"]) == {"errors", "register_ok"}
+    correction = schema["properties"]["errors"]["items"]
+    assert set(correction["required"]) == {"type", "learner_form", "corrected_form", "note"}
+    assert set(correction["properties"]["type"]["enum"]) == VALID_TYPES
 
 
 @pytest.mark.anyio
@@ -63,16 +68,28 @@ async def test_grade_attempt_stores_errors(tmp_path):
     rows = conn.execute("SELECT * FROM error_records WHERE attempt_id=1").fetchall()
     assert {r["error_type"] for r in rows} == {"lexical", "register"}
     lex = next(r for r in rows if r["error_type"] == "lexical")
-    # 見る is in the deck, but the exercise is the corrected phrase, not a lemma.
     assert lex["vocab_item_id"] is None
     assert result["errors"][0]["vocab_item_id"] is None
 
 
 @pytest.mark.anyio
-async def test_grade_malformed_json_returns_empty(tmp_path):
+@pytest.mark.parametrize('payload', [
+    {"errors": "garbage", "register_ok": True},
+    {"errors": [], "register_ok": "false"},
+    {"errors": []},
+    {"errors": [json.loads(GRADE_JSON)['errors'][0], {"type": "grammar"}], "register_ok": True},
+])
+async def test_malformed_grades_are_not_clean_grades_or_partial_writes(tmp_path, payload):
     conn = make_conn(tmp_path)
-    result = await grade_attempt(conn, attempt_id=1, llm=llm_json('{"errors": "garbage"}'))
-    assert result["errors"] == []
+    with pytest.raises(LLMUnavailable):
+        await grade_attempt(conn, attempt_id=1, llm=llm_json(json.dumps(payload)))
+    assert conn.execute('SELECT COUNT(*) FROM error_records').fetchone()[0] == 0
+
+
+@pytest.mark.anyio
+async def test_valid_grade_can_report_no_corrections(tmp_path):
+    grade = {"errors": [], "register_ok": True}
+    assert await grade_attempt(make_conn(tmp_path), 1, llm_json(json.dumps(grade))) == grade
 
 
 @pytest.mark.anyio
@@ -93,7 +110,7 @@ async def test_grade_empty_transcript_skips_llm(tmp_path):
 
 @pytest.mark.parametrize("error_type,learner,corrected,old_vocab_id", [
     ("lexical", "海で写真を作りました", "海で写真を撮りました", None),
-    ("lexical", "見れました", "見られました", 1),  # unaccepted legacy match
+    ("lexical", "見れました", "見られました", 1),
     ("grammar", "駅に会います", "駅で会います", None),
     ("register", "うん", "はい", None),
 ], ids=["lexical", "legacy-match", "grammar", "register"])
@@ -107,7 +124,7 @@ def test_accept_error_schedules_only_the_correction_immediately(
     accept_error(conn, error_id=7)
     assert [(r["item_type"], r["item_id"], r["direction"]) for r in due_items(conn)] == [
         ("correction", "7", "production")]
-    assert len(due_items(conn, now=datetime.max.replace(tzinfo=timezone.utc))) == 1
+    assert len(due_items(conn, now=datetime.max.replace(tzinfo=UTC))) == 1
     assert conn.execute("SELECT accepted FROM error_records WHERE id=7").fetchone()[0] == 1
 
 
@@ -121,7 +138,7 @@ async def test_reaccept_after_answer_preserves_schedule(tmp_path):
     answer = review_item(conn, card["item_type"], card["item_id"], card["direction"], rating=4)
     accept_error(conn, error_id)
     assert due_items(conn) == []
-    [scheduled] = due_items(conn, now=datetime.max.replace(tzinfo=timezone.utc))
+    [scheduled] = due_items(conn, now=datetime.max.replace(tzinfo=UTC))
     assert scheduled["due"] == answer["due"]
     assert scheduled["state"] == answer["state"]
 
@@ -134,7 +151,7 @@ def test_startup_and_replay_leave_previously_accepted_history_alone(tmp_path):
     old = review_item(conn, "vocab", "1", "production", rating=1)
     init_db(conn)
     accept_error(conn, error_id=1)
-    [card] = due_items(conn, now=datetime.max.replace(tzinfo=timezone.utc))
+    [card] = due_items(conn, now=datetime.max.replace(tzinfo=UTC))
     assert (card["item_type"], card["item_id"], card["due"]) == ("vocab", "1", old["due"])
 
 

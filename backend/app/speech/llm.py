@@ -1,5 +1,6 @@
 import json
 import os
+
 import httpx
 
 DEFAULT_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:32b")
@@ -22,7 +23,10 @@ class LLMClient:
         try:
             r = await self._http.post("/api/chat", json=payload)
             r.raise_for_status()
-            return r.json()["message"]["content"]
+            content = r.json()["message"]["content"]
+            if not isinstance(content, str):
+                raise LLMUnavailable("Model reply was not text")
+            return content
         except (httpx.TransportError, httpx.HTTPStatusError,
                 json.JSONDecodeError, KeyError, TypeError) as e:
             raise LLMUnavailable(str(e)) from e
@@ -33,8 +37,6 @@ class LLMClient:
             "think": False, "options": {"temperature": temperature}})
 
     async def chat_json(self, messages, schema=None):
-        # A JSON schema makes Ollama constrain decoding to that structure, so
-        # required fields cannot be dropped; without one, any JSON is allowed.
         content = await self._post({
             "model": self.model, "messages": messages, "stream": False,
             "think": False, "format": schema if schema is not None else "json",
