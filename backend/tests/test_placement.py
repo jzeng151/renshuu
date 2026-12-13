@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -17,7 +18,7 @@ def seed_vocab(conn, per_level=10):
             i += 1
             conn.execute(
                 "INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,?)",
-                (f"w{i}", f"r{i}", f"m{i}", level))
+                (f"w{i}", chr(ord('あ') + i // 40) + chr(ord('あ') + i % 40), f"m{i}", level))
     conn.commit()
 
 
@@ -183,13 +184,28 @@ def test_perfect_sample_does_not_seed_the_rest_of_a_large_deck():
 def test_filters_ambiguous_and_affix_items(tmp_path):
     conn = connect(tmp_path / "t.db"); init_db(conn)
     seed_vocab(conn)
-    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('a','same','a',5)")
-    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('b','same','b',5)")
+    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('花','はな','flower',5)")
+    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('鼻','はな','nose',5)")
     conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('～冊','～さつ','counter',5)")
     conn.commit()
     _, items = placement.start_session(conn, per_level=14, seed=42)
     readings = {it["reading"] for it in items}
-    assert "same" not in readings and "～さつ" not in readings
+    assert "はな" not in readings and "～さつ" not in readings
+
+
+def test_only_kana_readings_are_eligible_even_on_resume():
+    conn = connect(":memory:"); init_db(conn)
+    conn.executemany("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,4)",
+                     [("いただく", "頂く", "receive"), ("無", "", "none"), ("コーヒー", "コーヒー", "coffee")])
+    sid, items = placement.start_session(conn, seed=2)
+    assert [it['reading'] for it in items if not it['pseudo']] == ['コーヒー']
+    # A session started before the upgrade may contain an invalid pending prompt.
+    items.insert(0, {**next(it for it in items if not it['pseudo']), 'reading': '頂く', 'vocab_id': 1})
+    conn.execute('UPDATE placement_sessions SET payload_json=? WHERE id=?', (json.dumps(items), sid))
+    _, saved, resumed = placement.start_or_resume(conn)
+    first = placement.session_state(saved)['item']
+    assert resumed and first['reading'] != '頂く'
+    assert placement.answer(conn, sid, first['index'], False)['answered'] == 1
 
 
 def test_supplemental_lesson_words_are_not_jlpt_prompts_or_choices():
