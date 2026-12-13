@@ -114,8 +114,10 @@ meal, changing trains, checking into a hotel or describing a lost wallet.
   **Add to reviews** and **Practice recall**. The next batch skips words that
   already have recall cards. Previewing alone changes nothing. This activity
   leaves scenario terms for their lessons and skips entries with missing or
-  multiple readings, marked affixes and variant lists. Color words distinguish
-  nouns from adjectives. Other duplicate English prompts are held back until
+  multiple readings, affix-only glosses and variant lists. It also skips bare
+  nouns whose audio adds する, and avoids giving away the reading in the
+  English cue. Color words distinguish nouns from adjectives. Other duplicate
+  English prompts are held back until
   they have distinguishing cues. Deck cards have no authored examples.
 - **Grammar → Practice in context**: choose the best fit for a situation,
   compare alternatives and retry. The ten exercises cover the four conditionals

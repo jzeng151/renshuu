@@ -92,7 +92,7 @@
           {/if}
         {:else if detail && current.item_type === 'vocab'}
           {#if current.direction === 'production'}
-            <p class="review-prompt">{detail.meaning}</p>
+            <p class="review-prompt"><Gloss text={detail.meaning} /></p>
             {#if revealed}
               <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
@@ -101,7 +101,7 @@
             <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
             {#if revealed}
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
-              <p>{detail.meaning}</p>
+              <p><Gloss text={detail.meaning} /></p>
             {/if}
           {/if}
         {:else if detail && current.item_type === 'kanji'}

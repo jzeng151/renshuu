@@ -40,3 +40,23 @@ test('learn a deck batch, recall it without hints, and continue after a reload',
   await level.selectOption({ label: 'N4' })
   await expect(lesson.getByRole('heading', { name: '大抵' })).toBeVisible()
 })
+
+test('deck reading and recall use the selected entry, including bilingual glosses', async ({ page }) => {
+  // Exercise the real item and annotation endpoints; isolate the queue from other tests.
+  const open = { item_type: 'vocab', item_id: '9', direction: 'production' }
+  const detail = await (await page.request.get('/api/items/vocab/9')).json()
+  expect(detail).toMatchObject({ expression: '開く', reading: 'あく' })
+  await page.route('**/api/reviews/due*', route => route.fulfill({ json: [open] }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Reviews', exact: true }).click()
+  const card = page.locator('.review-card')
+  await expect(card).toHaveText('to open, to become open')
+  await page.getByRole('button', { name: '答えを見る' }).click()
+  await expect(card.locator('h1 rt')).toHaveText('あく')
+  await expect(card.locator('h1 .reading-romaji')).toHaveText('aku')
+  await page.route('**/api/lessons/deck*', route => route.fulfill({ json: {
+    words: [{ id: 1, expression: '参る', reading: 'まいる', meaning: 'humble expression for 行く and 来る' }], remaining: 1,
+  } }))
+  await page.getByRole('button', { name: 'Learn deck words' }).click()
+  await expect(page.locator('.meaning [lang="ja"]')).toHaveText(['行く', '来る'])
+})

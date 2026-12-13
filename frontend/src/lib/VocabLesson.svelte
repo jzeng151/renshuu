@@ -1,6 +1,7 @@
 <script>
   import { getContext, onDestroy } from 'svelte'
   import JapaneseText from './JapaneseText.svelte'
+  import Gloss from './Gloss.svelte'
   import { playAudio, stopAudio } from './api.js'
 
   let { words, index = $bindable(0), saved, busy, failed, onsave, onreview } = $props()
@@ -24,7 +25,7 @@
     <article aria-live="polite">
       <h3 lang="ja">{word.expression}</h3>
       {#if word.reading !== word.expression}<span lang="ja" class="reading">{word.reading}</span>{/if}
-      <p class="meaning">{word.meaning}</p>
+      <p class="meaning"><Gloss text={word.meaning} /></p>
       {#if word.example}
         <div class="example">
           <p class="japanese-line"><JapaneseText text={word.example} vocabIds={[word.id]} /></p>
