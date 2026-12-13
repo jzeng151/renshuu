@@ -1,15 +1,3 @@
-import pytest
-from fastapi.testclient import TestClient
-
-
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_DB", str(tmp_path / "api.db"))
-    from app.main import create_app
-    with TestClient(create_app()) as c:
-        yield c
-
-
 def test_setting_default_then_override(client):
     assert client.get("/api/settings/kanji_pace").json()["value"] == 7
     assert client.put("/api/settings/kanji_pace", json={"value": 10}).status_code == 200

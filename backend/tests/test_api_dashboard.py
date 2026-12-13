@@ -1,15 +1,4 @@
-import pytest
-from datetime import datetime, timezone
-from fastapi.testclient import TestClient
-
-
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_DB", str(tmp_path / "api.db"))
-    from app.main import create_app
-    app = create_app()
-    with TestClient(app) as c:
-        yield c
+from datetime import UTC, datetime
 
 
 def test_dashboard_shape_empty_db(client):
@@ -26,7 +15,7 @@ def test_dashboard_aggregates(client, monkeypatch):
     class FixedDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
-            return datetime(2026, 8, 3, 12, tzinfo=timezone.utc).astimezone(tz)
+            return datetime(2026, 8, 3, 12, tzinfo=UTC).astimezone(tz)
 
     monkeypatch.setattr(routes, "datetime", FixedDateTime)
     conn = client.app.state.conn

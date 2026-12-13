@@ -1,17 +1,14 @@
-"""Run pytest with private temp/cache paths, including extra CLI arguments."""
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-import pytest
-
 
 def main():
-    # A fresh directory avoids stale Linux caches and Windows ACLs attached to
-    # pytest's shared per-user temp directory after a run in another account.
     with tempfile.TemporaryDirectory(prefix="renshuu-pytest-") as temporary:
         root = Path(temporary)
-        return pytest.main([
+        return subprocess.call([
+            sys.executable, "-m", "pytest",
             "-q", "--basetemp", str(root / "tests"),
             "-o", f"cache_dir={root / 'cache'}", *sys.argv[1:],
         ])

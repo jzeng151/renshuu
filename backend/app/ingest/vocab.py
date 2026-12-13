@@ -6,7 +6,7 @@ def ingest_vocab_file(conn, path, level):
     inserted = 0
     with open(path, newline="", encoding="utf-8") as f:
         rows = list(csv.reader(f))
-    for row in rows[1:]:  # skip header
+    for row in rows[1:]:
         if len(row) < 3:
             raise ValueError(f"{path}: expected >=3 columns, got {row}")
         expression, reading, meaning = row[0].strip(), row[1].strip(), row[2].strip()

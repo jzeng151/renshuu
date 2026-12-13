@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from app.db import connect, init_db
 from app.ingest.vocab import ingest_vocab_file
 
@@ -18,7 +19,7 @@ def test_cross_level_dedup_and_homograph_retention(tmp_path):
     conn = connect(tmp_path / "t.db"); init_db(conn)
     ingest_vocab_file(conn, FIX / "vocab_n5.csv", level=5)
     n = ingest_vocab_file(conn, FIX / "vocab_n4.csv", level=4)
-    assert n == 2  # 会う/あう suppressed cross-level; the two 上 homographs insert
+    assert n == 2
     au = conn.execute(
         "SELECT jlpt_level FROM vocab_items WHERE expression='会う'").fetchall()
     assert [r["jlpt_level"] for r in au] == [5]

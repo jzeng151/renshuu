@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Bash/Docker provisioning helper. Native Windows setup is in README.md.
 set -uo pipefail
 MODEL="${OLLAMA_MODEL:-qwen3:32b}"
 

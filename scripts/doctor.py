@@ -1,10 +1,10 @@
-"""Check local prerequisites and speech services without downloading models."""
 import json
 import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import PackageNotFoundError, version
+from io import TextIOWrapper
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
@@ -23,7 +23,9 @@ def get_json(url):
 
 
 def main():
-    if sys.platform == "win32":
+    from app.speech.asr import ASRError, _ffmpeg_executable, _preload_cublas
+
+    if sys.platform == "win32" and isinstance(sys.stdout, TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
     failures = 0
     print(f"Python: {sys.version.split()[0]} ({sys.executable})")
@@ -44,14 +46,14 @@ def main():
         print("MISSING: IANA timezone data")
         failures += 1
     try:
-        from app.speech.asr import _ffmpeg_executable, _preload_cublas
         ffmpeg = _ffmpeg_executable()
         result = subprocess.run([ffmpeg, "-version"], capture_output=True, text=True, timeout=10, check=True)
-        print(f"FFmpeg: {ffmpeg}\n  {result.stdout.splitlines()[0]}")
+        version_line = result.stdout.partition("\n")[0]
+        print(f"FFmpeg: {ffmpeg}\n  {version_line}")
         _preload_cublas()
         import ctranslate2
         print(f"CUDA devices: {ctranslate2.get_cuda_device_count()} (transcription not exercised)")
-    except Exception as error:
+    except (ASRError, ImportError, OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Speech dependency check failed: {error}")
         failures += 1
     ollama = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/")

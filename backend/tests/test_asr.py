@@ -1,10 +1,12 @@
 import subprocess
 import sys
+import wave
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
-import wave
+
 import pytest
+
 from app.speech import asr
 
 
@@ -34,7 +36,6 @@ def test_ffmpeg_prefers_system_executable(monkeypatch):
 
 def test_ffmpeg_uses_bundled_executable_without_path(tmp_path, monkeypatch):
     monkeypatch.setattr(asr.shutil, "which", lambda name: None)
-    # Exercise the actual bundled binary, including Windows paths with spaces.
     src = tmp_path / "recorded audio.webm"
     make_tone_webm(src)
     wav = asr.to_wav16k(src, tmp_path / "converted audio.wav")
@@ -74,7 +75,7 @@ def test_to_wav16k_timeout_is_controlled(tmp_path, monkeypatch):
 
 
 def test_model_is_lazy():
-    assert asr._model is None  # importing the module must not load weights
+    assert asr._model is None
 
 
 @pytest.mark.parametrize("platform,subdirectory,filenames", [

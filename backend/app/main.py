@@ -1,14 +1,16 @@
 import os
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
-from app.db import connect, init_db, DEFAULT_DB
+
 from app.api.outcomes import router as outcomes_router
 from app.api.routes import router
-from app.engine.scenarios import seed_scenarios, seed_retell_task
+from app.db import DEFAULT_DB, connect, init_db
 from app.engine.grammar_seed import seed_grammar
 from app.engine.lesson_content import LESSONS
+from app.engine.scenarios import seed_retell_task, seed_scenarios
 from app.engine.vocab_lessons import seed_words
 from app.speech.llm import LLMClient
 from app.speech.tts import TTSClient
@@ -23,7 +25,6 @@ class ASRGuardMiddleware:
         self.app = app
         self.max_bytes = max_bytes
         self.max_concurrent = max_concurrent
-        # ponytail: per-process cap; use a shared limiter if deployment adds workers.
         self.active = 0
 
     async def __call__(self, scope, receive, send):
@@ -64,9 +65,9 @@ class ASRGuardMiddleware:
 
 
 def create_app(llm=None, tts=None):
-    asr_max_bytes = int(os.environ.get("ASR_MAX_BYTES", 25 * 1024 * 1024))
-    asr_max_body_bytes = int(os.environ.get("ASR_MAX_BODY_BYTES", asr_max_bytes + 1024 * 1024))
-    asr_concurrency = int(os.environ.get("ASR_MAX_CONCURRENT", 1))
+    asr_max_bytes = int(os.environ.get("ASR_MAX_BYTES", str(25 * 1024 * 1024)))
+    asr_max_body_bytes = int(os.environ.get("ASR_MAX_BODY_BYTES", str(asr_max_bytes + 1024 * 1024)))
+    asr_concurrency = int(os.environ.get("ASR_MAX_CONCURRENT", "1"))
     if min(asr_max_bytes, asr_max_body_bytes, asr_concurrency) <= 0:
         raise ValueError("ASR limits must be positive")
     if asr_max_body_bytes <= asr_max_bytes:
@@ -79,16 +80,12 @@ def create_app(llm=None, tts=None):
         seed_scenarios(conn)
         seed_retell_task(conn)
         seed_grammar(conn)
-        # Extend an imported deck in place. Leave uninitialized databases empty
-        # so missing source data is not mistaken for a successful ingest.
         if conn.execute("SELECT 1 FROM vocab_items LIMIT 1").fetchone():
             seed_words(conn, LESSONS.values())
         app.state.conn = conn
         app.state.llm = llm or LLMClient()
         app.state.tts = tts or TTSClient()
         app.state.asr_max_bytes = asr_max_bytes
-        # abandoned conversations (never /finish-ed) leak ~1MB each for the
-        # process lifetime; acceptable single-user with --reload restarts
         app.state.conversations = {}
         yield
         await app.state.llm.aclose()

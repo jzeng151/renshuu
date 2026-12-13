@@ -1,10 +1,11 @@
 import json
 import sqlite3
 
+from test_ingest_kanji import FIX
+
 from app.db import connect, init_db
 from app.ingest.components import component_meanings, load_equivalents, load_kangxi
 from app.ingest.kanji import ingest_kanji
-from test_ingest_kanji import FIX
 
 KANJI = {
     "人": {"meanings": ["Person"]},
@@ -43,7 +44,7 @@ def test_label_only_equivalent_falls_back_to_unicode_radical_name():
 def test_krad_stand_ins_resolve_to_their_radical():
     assert meanings("ハ") == ["Eight"]
     assert meanings("𠆢") == ["Person"]
-    assert meanings("ノ") == ["Slash"]  # label-only gloss -> Kangxi radical name
+    assert meanings("ノ") == ["Slash"]
 
 
 def test_unified_variant_uses_its_supplement_radical_name():
@@ -78,7 +79,7 @@ def test_reingest_fills_meanings_and_keeps_taught(tmp_path):
                 " strokes INTEGER NOT NULL, taught INTEGER NOT NULL DEFAULT 0)")
     old.execute("INSERT INTO components VALUES ('口', 3, 1)")
     old.commit(); old.close()
-    conn = connect(path); init_db(conn)  # migration adds the column
+    conn = connect(path); init_db(conn)
     ingest_kanji(conn, FIX)
     row = conn.execute("SELECT taught, meanings FROM components WHERE component='口'").fetchone()
     assert row["taught"] == 1 and json.loads(row["meanings"]) == ["mouth"]
