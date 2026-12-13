@@ -1,3 +1,4 @@
+import logging
 import random
 from app.engine.conversation import THINK_RE
 from app.engine.coverage import INPUT_MIN, check_coverage, known_lemma_set
@@ -38,6 +39,9 @@ async def generate_passage(conn, llm, sample_size=40, min_known=50, seed=None,
             break
         prompt = SIMPLIFY.format(text=text)
     else:
+        logging.getLogger(__name__).warning(
+            'Input retries exhausted: coverage=%.3f missing_targets=%d',
+            result['ratio'], sum(target not in text for target in targets))
         if targets:
             return {"text": None, "passes": False, "ratio": result["ratio"],
                     "reason": "no suitable passage for the lesson"}

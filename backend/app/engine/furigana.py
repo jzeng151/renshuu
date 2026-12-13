@@ -1,5 +1,5 @@
 from app.engine.known_set import KNOWN_STABILITY_DAYS
-from app.engine.morphology import analyze
+from app.engine.morphology import reading_tokens
 
 
 # CJK unified ideographs + iteration mark; enough for JLPT-band vocabulary.
@@ -19,10 +19,10 @@ def known_kanji_set(conn):
     return {r["item_id"] for r in rows}
 
 
-def annotate(text, known, mode="unknown"):
+def annotate(text, known, mode="unknown", readings=None):
     # Spec section 4: ruby over the WHOLE word if any kanji in it is unknown.
     out = []
-    for t in analyze(text):
+    for t in reading_tokens(text, readings):
         kanji = [c for c in t["surface"] if _is_kanji(c)]
         needs = (bool(kanji) and mode != "off"
                  and (mode == "all" or any(c not in known for c in kanji)))

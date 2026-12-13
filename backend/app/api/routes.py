@@ -86,6 +86,7 @@ class SettingBody(BaseModel):
 
 class FuriganaBody(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
+    vocab_ids: list[int] = Field(default_factory=list, max_length=5)
     furigana_mode: Literal["all", "unknown", "off"] = "unknown"
     romaji_mode: Literal["all", "unknown", "off"] = "unknown"
 
@@ -174,13 +175,19 @@ async def grammar_checklist(body: ChecklistBody, request: Request):
 async def furigana(body: FuriganaBody, request: Request):
     conn = request.app.state.conn
     known = known_kanji_set(conn)
-    tokens = annotate(body.text, known, body.furigana_mode)
+    readings = {}
+    if body.vocab_ids:
+        marks = ','.join('?' for _ in body.vocab_ids)
+        readings = dict(conn.execute(
+            f"SELECT expression, reading FROM vocab_items WHERE id IN ({marks})"
+            " AND reading<>'' GROUP BY expression HAVING COUNT(*)=1", tuple(map(str, body.vocab_ids))))
+    tokens = annotate(body.text, known, body.furigana_mode, readings)
     romaji = ""
     if body.romaji_mode == "all":
-        romaji = romanize(body.text)
+        romaji = romanize(body.text, readings)
     elif body.romaji_mode == "unknown":
-        romaji_tokens = annotate(body.text, known, "unknown")
-        romaji = " ".join(romanize(t["surface"]) for t in romaji_tokens if t["ruby"])
+        romaji_tokens = tokens if body.furigana_mode == 'unknown' else annotate(body.text, known, 'unknown', readings)
+        romaji = " ".join(kana_to_romaji(t["ruby"]) for t in romaji_tokens if t["ruby"])
     return {"tokens": tokens, "romaji": romaji}
 
 
@@ -195,8 +202,9 @@ async def item_detail(item_type: str, item_id: str, request: Request):
                 "reading": row["reading"], "meaning": row["meaning"],
                 "romaji": kana_to_romaji(row["reading"]),
                 "jlpt_level": row["jlpt_level"],
-                "pitch_accent": pitch_accent(row["expression"]),
-                "furigana": annotate(row["expression"], known_kanji_set(conn))}
+                "pitch_accent": pitch_accent(row["expression"], row["reading"]),
+                "furigana": annotate(row["expression"], known_kanji_set(conn),
+                                     readings={row["expression"]: row["reading"]})}
     if item_type == "kanji":
         row = conn.execute("SELECT * FROM kanji_items WHERE kanji=?", (item_id,)).fetchone()
         if row is None:
@@ -526,6 +534,8 @@ async def session_plan(request: Request, minutes: int = Query(40, ge=10, le=120)
     lesson = vocab_lessons.plan_lesson(conn, content) if content else None
     if lesson:
         targets = vocab_lessons.practice_targets(conn, content, lesson["words"])
+        if lesson["words"]:
+            lesson["previous"] = vocab_lessons.practice_targets(conn, content, [])
     else:
         targets = select_targets(conn)
     return {
@@ -534,7 +544,8 @@ async def session_plan(request: Request, minutes: int = Query(40, ge=10, le=120)
         "srs": {"due_count": len(due_items(conn, limit=500)),
                 "lessons": next_lessons(conn, n=pace)},
         "conversation": {"task": {**task, "title_romaji": romanize(task["title"])},
-                         "targets": [{**t, "romaji": romanize(t["expression"])}
+                         "targets": [{**t, "romaji": kana_to_romaji(t["reading"]) if "reading" in t
+                                      else romanize(t["expression"])}
                                      for t in targets]},
         "fluency": {"timers": [120, 90, 60]},  # 4/3/2, spec section 5
         "retell_task_id": retell["id"],
