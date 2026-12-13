@@ -59,7 +59,7 @@ Confirmed and built: first-run kana check with a drill for weak rows; adaptive
 yes/no vocab placement presented as audio plus kana, never kanji, with pseudoword
 traps that flag inflated self-assessment. Placement estimates are separate from
 verified answers: only confirmed words seed new recognition cards. Other features
-include an FSRS review queue across vocab, kanji,
+include contextual grammar exercises with explanations, an FSRS review queue across vocab, kanji,
 grammar, and components, with separate recognition and production directions;
 kanji lessons in TopoKanji order with KanjiVG stroke-order animation, component
 then kanji then unlocked vocabulary; kanji pace 3-15/day with a projected
@@ -97,8 +97,8 @@ conversation partner's lines are not frozen and may be revised.
 
 Real, in the repository: 8,034 imported vocabulary entries across N5-N1;
 2,211 kanji with meanings, readings, and stroke counts; 253 krad components;
-6,702 KanjiVG stroke-order SVGs; six authored conversation scenarios with personas
-and fallback lines; 36 scenario expressions (32 supplemental entries);
+6,702 KanjiVG stroke-order SVGs; ten authored conversation scenarios with personas
+and fallback lines; 60 scenario expressions (44 supplemental entries);
 24 seeded N5/N4 grammar groups and six N3 practice notes; a 20-transcript grader eval
 set with planted errors.
 

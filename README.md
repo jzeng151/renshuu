@@ -102,11 +102,19 @@ appropriate words; an unplaced learner may receive frequent fallback lines.
 4. Accept a correction after conversation to practice the corrected expression
    in **Reviews**, including grammar and politeness corrections.
 
-Each of the six scenarios teaches six expressions, up to three at a time.
+Each of the ten scenarios teaches six expressions, up to three at a time.
 Already-studied words fill any remaining practice slots. After both sets,
-the session revisits that scenario's upcoming recall cards. This is
-a starter curriculum, not a complete course. The new intermediate grammar
-notes are in **Grammar**. Level labels are study guidance, not official lists.
+the session revisits that scenario's upcoming recall cards. Try ordering a
+meal, changing trains, checking into a hotel or describing a lost wallet.
+
+## Practice between sessions
+
+- **Grammar → Practice in context**: choose the best fit for a situation,
+  compare alternatives and retry. The ten exercises cover the four conditionals
+  and six intermediate patterns. Answers here do not mark a pattern as known.
+
+This is a starter curriculum, not a complete course. Level labels are study
+guidance, not official lists.
 
 For existing installations, back up `data/app.db` with the backend stopped.
 On launch the backend upgrades the schema and adds lessons to an imported deck;

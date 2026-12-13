@@ -31,7 +31,7 @@ def client(tmp_path, monkeypatch):
 
 def test_tasks_listed_and_conversation_flow(client):
     tasks = client.get("/api/conversation/tasks").json()
-    assert len(tasks) == 6
+    assert len(tasks) == 10
     assert {t["register"] for t in tasks} == {"casual", "polite", "keigo"}
     r = client.post("/api/conversation/start", json={"task_id": tasks[0]["id"]})
     assert r.status_code == 200

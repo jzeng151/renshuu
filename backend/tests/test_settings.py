@@ -39,6 +39,8 @@ def test_kanji_pace_validated_and_unknown_key_404(client):
 
 
 def test_retell_task_seeded_but_hidden(client):
-    titles = [t["title"] for t in client.get("/api/conversation/tasks").json()]
-    assert "4/3/2リテリング" not in titles
-    assert len(titles) == 6
+    from app.engine.scenarios import SCENARIOS
+    tasks = client.get("/api/conversation/tasks").json()
+    retell_id = client.get("/api/session/plan").json()["retell_task_id"]
+    assert retell_id not in {t["id"] for t in tasks}
+    assert sorted(t["title"] for t in tasks) == sorted(s["title"] for s in SCENARIOS)
