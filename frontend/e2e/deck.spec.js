@@ -1,8 +1,10 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures.js'
 
 test('learn a deck batch, recall it without hints, and continue after a reload', async ({ page }) => {
-  /** @param {string} name */
   const button = (name) => page.getByRole('button', { name, exact: true })
+  const preview = async () => (await (await page.request.get('/api/lessons/deck?level=4')).json()).words
+  const words = await preview()
+  expect(words).toHaveLength(3)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
   await button('Reviews').click()
@@ -11,16 +13,16 @@ test('learn a deck batch, recall it without hints, and continue after a reload',
   const level = page.getByLabel('Deck level')
   await level.selectOption({ label: 'N4' })
   const lesson = page.getByRole('region', { name: 'Vocabulary lesson' })
-  await expect(lesson.getByRole('heading', { name: '踏む' })).toBeVisible()
-  await expect(lesson).toContainText('ふむ')
+  await expect(lesson.getByRole('heading', { name: words[0].expression })).toBeVisible()
+  await expect(lesson).toContainText(words[0].reading)
   await expect(button('Listen to word')).toBeEnabled()
   await button('Back to reviews').click()
   await button('Learn deck words').click()
   await level.selectOption({ label: 'N4' })
-  await expect(lesson.getByRole('heading', { name: '踏む' })).toBeVisible()
+  await expect(lesson.getByRole('heading', { name: words[0].expression })).toBeVisible()
   await button('Next word').click()
   await button('Next word').click()
-  await expect(lesson.getByRole('heading', { name: '盗む' })).toBeVisible()
+  await expect(lesson.getByRole('heading', { name: words[2].expression })).toBeVisible()
   await page.route('**/api/lessons/deck/complete', route => route.fulfill({ status: 503 }), { times: 1 })
   await button('Add to reviews').click()
   await expect(lesson.getByRole('alert')).toContainText('Could not save')
@@ -30,21 +32,26 @@ test('learn a deck batch, recall it without hints, and continue after a reload',
   await expect(button('再試行')).toBeVisible()
   await expect(button('答えを見る')).toHaveCount(0)
   await button('再試行').click()
-  await expect(page.locator('.review-prompt')).toContainText('to step on')
-  await expect(page.locator('main')).not.toContainText('踏む')
+  await expect(page.locator('.review-prompt')).toContainText(words[0].meaning)
+  await expect(page.locator('main')).not.toContainText(words[0].expression)
   await button('答えを見る').click()
-  await expect(page.locator('.review-card')).toContainText('踏む')
+  await expect(page.locator('.review-card')).toContainText(words[0].expression)
   await page.reload()
   await button('Reviews').click()
   await button('Learn deck words').click()
   await level.selectOption({ label: 'N4' })
-  await expect(lesson.getByRole('heading', { name: '大抵' })).toBeVisible()
+  const [next] = await preview()
+  expect(words.map(word => word.id)).not.toContain(next.id)
+  await expect(lesson.getByRole('heading', { name: next.expression })).toBeVisible()
 })
 
 test('deck reading and recall use the selected entry, including bilingual glosses', async ({ page }) => {
-  // Exercise the real item and annotation endpoints; isolate the queue from other tests.
-  const open = { item_type: 'vocab', item_id: '9', direction: 'production' }
-  const detail = await (await page.request.get('/api/items/vocab/9')).json()
+  const lookup = await page.request.get('/api/e2e/vocab-id', {
+    params: { expression: '開く', reading: 'あく' }, failOnStatusCode: true,
+  })
+  const id = await lookup.json()
+  const open = { item_type: 'vocab', item_id: String(id), direction: 'production' }
+  const detail = await (await page.request.get(`/api/items/vocab/${id}`)).json()
   expect(detail).toMatchObject({ expression: '開く', reading: 'あく' })
   await page.route('**/api/reviews/due*', route => route.fulfill({ json: [open] }))
   await page.goto('/')

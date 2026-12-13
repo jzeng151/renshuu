@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures.js'
 
 test('a store lesson carries the same words from study to listening, speaking and reviews', async ({ page }) => {
   await page.goto('/')

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures.js'
 
 test('try grammar in context, compare a near miss, and return to the point list', async ({ page }) => {
   /** @param {string} name */
