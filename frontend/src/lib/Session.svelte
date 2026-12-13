@@ -10,7 +10,7 @@
   const settings = getContext('readingAids')
   let minutes = $state(40)
   /** @typedef {{id: number, expression: string}} Target */
-  /** @type {{conversation: {task: {id: number, title: string}, targets: Target[]}, lesson: {words: Target[], goal: string, retell: string} | null, fluency: {timers: number[]}, block_minutes: number} | null} */
+  /** @type {{conversation: {task: {id: number, title: string}, targets: Target[]}, lesson: {words: Target[], previous?: Target[], goal: string, retell: string} | null, fluency: {timers: number[]}, block_minutes: number} | null} */
   let plan = $state(null)
   let block = $state(0), loadFailed = $state(false)
   let dashboard = $state(null), studyMode = $state('reviews')
@@ -21,14 +21,17 @@
   let wordIndex = $state(0), saved = $state(false), saving = $state(false), saveFailed = $state(false)
   let loadingPlan = $state(false), loadingPassage = $state(false)
   let conversationPhase = $state('chat')
-  const hasLesson = $derived(Boolean(plan?.lesson?.words.length))
-  const selection = $derived(plan?.lesson && plan.conversation.targets.length ? {
+  const hasLesson = $derived.by(() => Boolean(plan?.lesson?.words.length))
+  const selection = $derived.by(() => plan?.lesson?.words.length ? {
     task_id: plan.conversation.task.id,
-    target_ids: plan.conversation.targets.map((t) => t.id),
+    target_ids: plan.lesson.words.map((t) => t.id),
   } : null)
-  // Skipping study must not silently expand the vocabulary filter.
-  const targets = $derived(hasLesson && !saved ? [] : plan?.conversation.targets ?? [])
-  const practice = $derived(targets.length ? selection : null)
+  // Before saving, only previously studied words are eligible for practice.
+  const targets = $derived.by(() => hasLesson && !saved ? plan?.lesson?.previous ?? [] : plan?.conversation.targets ?? [])
+  const practice = $derived.by(() => plan?.lesson && targets.length ? {
+    task_id: plan.conversation.task.id,
+    target_ids: targets.map((t) => t.id),
+  } : null)
   let tasksFailed = $state(false)
   async function loadTasks() {
     tasksFailed = false
@@ -98,8 +101,8 @@
     const focus = practice
     try {
       const result = await generateInput(focus)
-      if (focus || !saved) passage = result
-    } catch (e) { passageFailed = true }
+      if (focus === practice) passage = result
+    } catch (e) { if (focus === practice) passageFailed = true }
     finally { loadingPassage = false }
   }
   function play(speedMultiplier = 1) {
@@ -281,7 +284,7 @@
         {#if targets.length && block !== 3 && conversationPhase === 'chat' && !(block === 0 && studyMode === 'reviews')}
           <ul class="target-words">
             {#each targets.slice(0, 3) as target}
-              <li><JapaneseText text={target.expression} /></li>
+              <li><JapaneseText text={target.expression} vocabIds={[target.id]} /></li>
             {/each}
           </ul>
         {:else if hasLesson && !saved}
@@ -338,7 +341,7 @@
                 <summary><JapaneseText text="文章を読む" center /></summary>
                 <article class="reading-line">
                   <span class="speaker partner"><JapaneseText text="手本" /></span>
-                  <p class="japanese-line"><JapaneseText text={passage.text} /></p>
+                  <p class="japanese-line"><JapaneseText text={passage.text} vocabIds={practice?.target_ids} /></p>
                 </article>
               </details>
               <p class="chalk-note"><JapaneseText text="今週はゆっくりした音声に二回重ねて読みます。" /></p>
@@ -356,7 +359,7 @@
             <div class="retell-timer">
               {#if recording}{fmt(tRemain)}{:else}<JapaneseText text={`${timers[round]}秒`} center />{/if}
             </div>
-            {#if plan.lesson}
+            {#if plan.lesson && targets.length}
               <p>{plan.lesson.retell}</p>
             {:else}
               <p><JapaneseText text="今日の文章か会話を、同じ内容でもう一度話します。" center /></p>

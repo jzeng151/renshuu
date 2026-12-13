@@ -98,8 +98,9 @@ export const gradeAttempt = (attemptId) =>
 export const acceptError = (error_id) => j('POST', '/api/errors/accept', { error_id })
 export const getItemDetail = (item_type, item_id) =>
   j('GET', `/api/items/${item_type}/${encodeURIComponent(item_id)}`)
-export const getFurigana = (text, furigana_mode = 'unknown', romaji_mode = 'unknown') =>
-  j('POST', '/api/furigana', { text, furigana_mode, romaji_mode })
+/** @param {string} text @param {string} [furigana_mode] @param {string} [romaji_mode] @param {(number|string)[]} [vocab_ids] */
+export const getFurigana = (text, furigana_mode = 'unknown', romaji_mode = 'unknown', vocab_ids = []) =>
+  j('POST', '/api/furigana', { text, furigana_mode, romaji_mode, vocab_ids })
 export const getGrammar = () => j('GET', '/api/grammar')
 export const addGrammar = (body) => j('POST', '/api/grammar', body)
 export const postGrammarChecklist = (known_ids) =>

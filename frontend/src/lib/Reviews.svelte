@@ -2,6 +2,7 @@
   import { getContext, onDestroy } from 'svelte'
   import DeckLesson from './DeckLesson.svelte'
   import JapaneseText from './JapaneseText.svelte'
+  import Gloss from './Gloss.svelte'
   import { getDue, answerReview, getItemDetail, playAudio, stopAudio } from './api.js'
   const settings = getContext('readingAids')
   /** @type {{embedded?: boolean, recall?: number[]}} */
@@ -91,16 +92,16 @@
           {/if}
         {:else if detail && current.item_type === 'vocab'}
           {#if current.direction === 'production'}
-            <p class="review-prompt">{detail.meaning}</p>
+            <p class="review-prompt"><Gloss text={detail.meaning} /></p>
             {#if revealed}
-              <h1><JapaneseText text={detail.expression} center /></h1>
+              <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
             {/if}
           {:else}
-            <h1><JapaneseText text={detail.expression} center /></h1>
+            <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
             {#if revealed}
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
-              <p>{detail.meaning}</p>
+              <p><Gloss text={detail.meaning} /></p>
             {/if}
           {/if}
         {:else if detail && current.item_type === 'kanji'}
@@ -116,7 +117,7 @@
         {:else if detail && current.item_type === 'grammar'}
           <h1><JapaneseText text={detail.pattern} center /></h1>
           {#if revealed}
-            <p>{detail.explanation}</p>
+            <p><Gloss text={detail.explanation} /></p>
             {#each detail.examples.slice(0, 1) as ex}
               <p><JapaneseText text={ex} center /></p>
             {/each}

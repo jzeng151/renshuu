@@ -54,7 +54,7 @@ async def test_turn_accepts_covered_reply(tmp_path):
 
 
 @pytest.mark.anyio
-async def test_turn_retries_then_falls_back(tmp_path):
+async def test_turn_retries_then_falls_back(tmp_path, caplog):
     conn = make_conn(tmp_path)
     seed_known(conn, ["映画", "見る"])
     hard = "その監督の演出は前衛的で素晴らしいですね"
@@ -64,6 +64,7 @@ async def test_turn_retries_then_falls_back(tmp_path):
     fallbacks = json.loads(conn.execute(
         "SELECT fallback_lines FROM conversation_tasks WHERE id=1").fetchone()["fallback_lines"])
     assert reply["text"] in fallbacks
+    assert 'Conversation retries exhausted' in caplog.text and hard not in caplog.text
 
 
 @pytest.mark.anyio
@@ -78,7 +79,8 @@ async def test_llm_unavailable_falls_back_immediately(tmp_path):
 
 
 @pytest.mark.anyio
-async def test_offline_restaurant_supports_the_card_payment_goal(tmp_path):
+@pytest.mark.parametrize('split_bill', [False, True])
+async def test_offline_restaurant_supports_the_card_payment_goal(tmp_path, split_bill):
     conn = make_conn(tmp_path)
     task_id = conn.execute("SELECT id FROM conversation_tasks WHERE title='レストランで注文する'").fetchone()[0]
 
@@ -90,6 +92,10 @@ async def test_offline_restaurant_supports_the_card_payment_goal(tmp_path):
     for line in ('今日のおすすめは何ですか。', '焼き魚定食をお願いします。',
                  'ご飯は少なめにしてください。', 'お会計をお願いします。'):
         assert (await convo.turn(line))['fallback']
+    if split_bill:
+        split = await convo.turn('別々に払ってもいいですか。')
+        assert '別々' in split['text'] and 'カード' not in split['text']
+        convo = Conversation.resume(conn, convo.attempt_id, llm)
     reply = await convo.turn('クレジットカードは使えますか。')
     assert 'カード' in reply['text'] and '別々' not in reply['text']
 

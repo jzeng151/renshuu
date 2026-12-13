@@ -56,7 +56,7 @@
       log = [...log, { who: 'me', text }]
       const reply = await sendTurn(convo.conversation_id, text)
       hasReply = true
-      log = [...log, { who: 'partner', text: reply.text }]
+      log = [...log, { who: 'partner', text: reply.text, fallback: reply.fallback }]
       speak(reply.text)
     } catch (e) {
       log = [...log, { who: 'partner', text: '返事を受け取れなかった。もう一度送って。' }]
@@ -179,12 +179,13 @@
       if (!destroyed) phase = 'feedback'
     }
   }
+  /** @type {{id: number, expression: string}[]} */
+  const targets = $derived(preselect?.targets ?? [])
+  const targetIds = $derived(targets.map(t => t.id))
   async function loadAndMaybeStart() {
     await load()
     if (preselect) {
-      await begin(preselect.task_id,
-                  preselect.targets.map((t) => t.expression),
-                  preselect.targets.map((t) => t.id))
+      await begin(preselect.task_id, targets.map(t => t.expression), targetIds)
     }
   }
   loadAndMaybeStart()
@@ -210,7 +211,8 @@
       {#each log as m}
         <article class="conversation-turn" class:learner={m.who === 'me'}>
           <span class="speaker"><JapaneseText text={m.who === 'me' ? 'あなた' : '相手'} /></span>
-          <p class="japanese-line"><JapaneseText text={m.text} /></p>
+          {#if m.fallback}<small class="chalk-note">Scripted reply · no suitable live response</small>{/if}
+          <p class="japanese-line"><JapaneseText text={m.text} vocabIds={targetIds} /></p>
           {#if m.who === 'partner'}
             <button onclick={() => speak(m.text)} disabled={settings.audioPlaying}>
               <JapaneseText text="もう一度聞く" center />

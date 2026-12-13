@@ -45,9 +45,28 @@ def test_affixes_with_plain_kana_readings_do_not_become_standalone_cards(deck):
                          " VALUES ('不',?,'un(~), non(~), negative prefix',3)", [('ふ',), ('ぶ',)])
         conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level)"
                      " VALUES ('ちゃん','ちゃん','familiar suffix',3)")
+        conn.executemany('INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,3)',
+                         [('旧', 'きゅう', 'ex-'), ('超', 'ちょう', 'super-, ultra-, hyper-'),
+                          ('気味', 'きみ', '-like, -looking, -looked')])
     conn.close()
     with TestClient(create_app()) as client:
         assert client.get('/api/lessons/deck?level=3').json() == {'remaining': 0, 'words': []}
+
+
+def test_isolated_deck_uses_whole_words_and_cues_do_not_give_away_the_answer(deck):
+    conn = connect(deck)
+    with conn:
+        conn.executemany('INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,2)',
+                         [('半', 'はん', 'half (e.g., にじはん | half-past two)'),
+                          ('運動', 'うんどうする', 'exercise'), ('刷る', 'する', 'to print'),
+                          ('過剰', 'かじょう', 'excess, over-')])
+    conn.close()
+    with TestClient(create_app()) as client:
+        plan = client.get('/api/lessons/deck?level=2').json()
+        assert [w['expression'] for w in plan['words']] == ['半', '刷る', '過剰']
+        half = plan['words'][0]
+        assert 'はん' not in half['meaning'] and 'half-past' in half['meaning']
+        assert client.get(f"/api/items/vocab/{half['id']}").json()['meaning'] == half['meaning']
 
 
 def test_color_prompts_identify_the_form_and_other_ambiguous_glosses_wait_for_context(deck):
@@ -68,6 +87,17 @@ def test_color_prompts_identify_the_form_and_other_ambiguous_glosses_wait_for_co
             assert client.get(f"/api/items/vocab/{word['id']}").json()['meaning'] == word['meaning']
         assert client.get('/api/items/vocab/13').json()['meaning'] == 'my note for red'
         assert client.get('/api/lessons/deck?level=3').json()['remaining'] == 0
+
+
+def test_duplicate_detection_uses_the_prompt_shown_after_disambiguation(deck):
+    conn = connect(deck)
+    with conn:
+        conn.executemany('INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,?)',
+                         [('青', 'あお', 'blue', 3), ('青色', 'あおいろ', 'Blue (noun)', 2)])
+    conn.close()
+    with TestClient(create_app()) as client:
+        for level in (2, 3):
+            assert client.get(f'/api/lessons/deck?level={level}').json()['words'] == []
 
 
 def test_only_explicit_completion_advances_the_deck_and_retries_preserve_schedules(deck):

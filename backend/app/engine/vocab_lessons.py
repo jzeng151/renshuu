@@ -1,4 +1,7 @@
 """Scenario and deck lessons share vocabulary IDs and the normal review queue."""
+import re
+from collections import Counter
+
 from fsrs import Card
 from app.engine.fsrs_scheduler import save_card
 from app.engine.lesson_content import LESSONS
@@ -11,6 +14,10 @@ _COLORS = (("青", "あお", "blue"), ("赤", "あか", "red"), ("白", "しろ"
 
 
 def study_meaning(row):
+    # The example in this source gloss contains the answer (はん).
+    if (row['expression'], row['reading'], row['meaning']) == (
+            '半', 'はん', 'half (e.g., にじはん | half-past two)'):
+        return 'half (as in half-past two)'
     # Distinguish “blue” the color from “blue” describing a thing. Keep the
     # imported deck, placement choices and learner-edited glosses unchanged.
     for noun, reading, gloss in _COLORS:
@@ -67,8 +74,8 @@ def _deck_words(conn, level):
     # list or usage note. Reserve authored words for their contextual lessons.
     # Production reviews mix levels. Hold back identical English cues until
     # there's context for distinguishing their answers, even across levels.
-    ambiguous = {r[0] for r in conn.execute(
-        "SELECT LOWER(TRIM(meaning)) FROM vocab_items GROUP BY LOWER(TRIM(meaning)) HAVING COUNT(*)>1")}
+    cue_counts = Counter(study_meaning(row).strip().casefold() for row in conn.execute(
+        "SELECT expression, reading, meaning FROM vocab_items"))
     rows = conn.execute("""
         SELECT v.id, v.expression, v.reading, v.meaning, k.id AS recall_card
         FROM vocab_items v LEFT JOIN knowledge_state k
@@ -82,8 +89,16 @@ def _deck_words(conn, level):
     for row in rows:
         if (row["expression"], row["reading"]) in SCENARIO_TERMS:
             continue
+        # Some imported noun entries give the verb's audio (運動 vs うんどうする).
+        # Don't present that pair in isolation, or trim real verb endings like 刷る.
+        if row['reading'].endswith('する') and re.fullmatch(r'[一-龯々]+', row['expression']):
+            continue
         meaning = study_meaning(row)
-        if meaning.strip().lower() not in ambiguous:
+        if all(re.fullmatch(r'-\w+|\w+-', sense.strip()) for sense in re.split('[,;]', meaning)):
+            continue  # only affix senses, e.g. "super-, ultra-, hyper-"
+        if row['expression'] in meaning or row['reading'] in meaning:
+            continue
+        if meaning.strip() and cue_counts[meaning.strip().casefold()] == 1:
             yield {**row, "meaning": meaning}
 
 
@@ -101,7 +116,7 @@ def plan_deck(conn, level):
 
 def practice_targets(conn, lesson, new_words):
     # Fill an incomplete batch with upcoming recall cards from the same scene.
-    targets = [{"id": w["id"], "expression": w["expression"]} for w in new_words]
+    targets = [{k: w[k] for k in ("id", "expression", "reading")} for w in new_words]
     remaining = WORDS_PER_LESSON - len(targets)
     if not remaining:
         return targets
@@ -111,9 +126,11 @@ def practice_targets(conn, lesson, new_words):
         return targets
     marks = ",".join("?" for _ in ids)
     targets.extend(dict(row) for row in conn.execute(
-        "SELECT v.id, v.expression FROM knowledge_state k"
+        "SELECT v.id, v.expression, v.reading FROM knowledge_state k"
         " JOIN vocab_items v ON v.id=CAST(k.item_id AS INTEGER)"
         " WHERE k.item_type='vocab' AND k.direction='production'"
+        " AND EXISTS (SELECT 1 FROM knowledge_state r WHERE r.item_type='vocab'"
+        " AND r.item_id=k.item_id AND r.direction='recognition')"
         f" AND k.item_id IN ({marks}) ORDER BY k.due,k.id LIMIT ?",
         (*ids, remaining)))
     return targets

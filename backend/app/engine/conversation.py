@@ -1,8 +1,10 @@
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from app.engine.coverage import known_lemma_set, check_coverage, CONVERSATION_MIN
 from app.engine.morphology import content_lemmas
+from app.engine.scenarios import scripted_reply
 from app.speech.llm import LLMUnavailable
 
 MAX_RETRIES = 2
@@ -107,10 +109,10 @@ class Conversation:
                           (json.dumps(transcript, ensure_ascii=False), self.attempt_id))
         self.conn.commit()
 
-    def _fallback_line(self):
+    def _fallback_line(self, user_text):
         lines = json.loads(self.task["fallback_lines"])
         n_assistant = sum(1 for m in self.messages if m["role"] == "assistant")
-        return lines[(n_assistant - 1) % len(lines)]
+        return scripted_reply(self.task['title'], lines, n_assistant - 1, user_text)
 
     async def turn(self, user_text):
         self.messages.append({"role": "user", "content": user_text})
@@ -125,6 +127,9 @@ class Conversation:
                     reply = candidate.strip()
                     break
                 if attempt == MAX_RETRIES:
+                    logging.getLogger(__name__).warning(
+                        'Conversation retries exhausted: coverage=%.3f too_long=%s',
+                        result['ratio'], _too_long(candidate))
                     break
                 candidate = await self.llm.chat(
                     self.messages + [{"role": "user",
@@ -133,7 +138,7 @@ class Conversation:
         except LLMUnavailable:
             pass
         if reply is None:
-            reply, fallback = self._fallback_line(), True
+            reply, fallback = self._fallback_line(user_text), True
         self.messages.append({"role": "assistant", "content": reply})
         self._persist()
         return {"text": reply, "fallback": fallback}
