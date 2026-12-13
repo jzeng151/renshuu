@@ -119,6 +119,7 @@ CREATE INDEX IF NOT EXISTS idx_vocab_reading ON vocab_items(reading);
 MIGRATIONS = [
     "ALTER TABLE conversation_tasks ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE components ADD COLUMN meanings TEXT NOT NULL DEFAULT '[]'",
+    "ALTER TABLE vocab_items ADD COLUMN supplemental INTEGER NOT NULL DEFAULT 0",
 ]
 
 

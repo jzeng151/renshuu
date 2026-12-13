@@ -1,5 +1,8 @@
 import json
 from datetime import datetime, timedelta, timezone
+
+import pytest
+
 from app.db import connect, init_db
 from app.engine import placement
 from app.engine.known_set import known_vocab_ids
@@ -15,7 +18,7 @@ def seed_vocab(conn, per_level=10):
             i += 1
             conn.execute(
                 "INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,?)",
-                (f"w{i}", f"r{i}", f"m{i}", level))
+                (f"w{i}", chr(ord('あ') + i // 40) + chr(ord('あ') + i % 40), f"m{i}", level))
     conn.commit()
 
 
@@ -34,21 +37,61 @@ def test_start_builds_sampled_session(tmp_path):
     assert all("reading" in it and "choices" in it for it in items)
 
 
-def test_finish_bulk_marks_high_ratio_levels(tmp_path):
-    conn = connect(tmp_path / "t.db"); init_db(conn)
-    seed_vocab(conn)
-    sid, items = placement.start_session(conn, per_level=5, seed=42)
-    for idx, it in enumerate(items):
-        yes = (not it["pseudo"]) and it["level"] in (5, 4)
-        respond(conn, sid, it, idx, yes)
+@pytest.mark.parametrize("hits, estimate", [(9, 0.15), (10, 0.167), (50, 0.833), (51, 0.85)])
+def test_only_confirmed_words_seed_recognition_across_sampling_cutoffs(hits, estimate):
+    conn = connect(":memory:"); init_db(conn)
+    seed_vocab(conn, per_level=65)
+    sid, items = placement.start_session(conn, per_level=60, seed=12)
+    # Keep the band undecided through question 59, then vary only the last answer.
+    if hits >= 50:
+        answers = [False] * 9 + [True] * 50 + [hits == 51]
+    else:
+        answers = [True] * 9 + [False] * 50 + [hits == 10]
+    confirmed = set()
+    state = placement.session_state(items)
+    while not state["done"]:
+        index = state["item"]["index"]
+        item = items[index]
+        correct = item["level"] == 3 and answers.pop(0)
+        if correct:
+            confirmed.add(str(item["vocab_id"]))
+        state = respond(conn, sid, item, index, correct)
     result = placement.finish_session(conn, sid, now=NOW)
     assert result["status"] == "finished"
-    assert result["per_level"][5]["ratio"] == 1.0
-    known = known_vocab_ids(conn)
-    n5_ids = {str(r["id"]) for r in conn.execute("SELECT id FROM vocab_items WHERE jlpt_level=5")}
-    assert n5_ids <= known          # whole level bulk-marked
-    n1_ids = {str(r["id"]) for r in conn.execute("SELECT id FROM vocab_items WHERE jlpt_level=1")}
-    assert not (n1_ids & known)     # untouched level stays unknown
+    assert not answers and len(confirmed) == hits
+    assert result["per_level"][3]["ratio"] == estimate
+    assert known_vocab_ids(conn) == confirmed
+
+
+def test_result_separates_verified_words_from_the_adjusted_estimate():
+    conn = connect(":memory:"); init_db(conn)
+    seed_vocab(conn, per_level=14)
+    sid, items = placement.start_session(conn, per_level=14, seed=42)
+    base = [it for it in items if it["level"] == 5 and it["phase"] == "base"]
+    correct = {it["vocab_id"] for it in base[:6]}
+    wrong = base[6]
+    false_alarm = next(it for it in items if it["pseudo"])
+    state = placement.session_state(items)
+    while not state["done"]:
+        index = state["item"]["index"]
+        item = items[index]
+        if item is wrong:
+            state = placement.answer(conn, sid, index, True, (item["correct_choice"] + 1) % 4)
+        else:
+            known = item["vocab_id"] in correct or item is false_alarm
+            state = respond(conn, sid, item, index, known)
+
+    # The persisted answers distinguish both kinds of miss from unused reserves.
+    resumed_sid, saved, resumed = placement.start_or_resume(conn)
+    assert resumed and resumed_sid == sid
+    misses = {it["vocab_id"] for it in saved if it["level"] == 5 and it["answer"] is False}
+    assert misses == {it["vocab_id"] for it in base[6:]}
+    result = placement.finish_session(conn, sid, now=NOW)
+    assert result["false_alarm_rate"] == 0.1
+    info = result["per_level"][5]
+    assert info["raw_ratio"] == 0.5 and info["ratio"] == 0.4
+    assert info["verified_count"] == 6 and info["tested_count"] == 12
+    assert known_vocab_ids(conn) == {str(vid) for vid in correct}
 
 
 def test_pseudoword_overclaim_is_inflated_and_seeds_nothing(tmp_path):
@@ -87,6 +130,26 @@ def test_finish_session_is_single_shot(tmp_path):
     assert abs(row["stability"] - st["stability"]) < 1e-9  # progress preserved
 
 
+def test_retake_preserves_review_progress_and_only_adds_new_recognition():
+    conn = connect(":memory:"); init_db(conn)
+    seed_vocab(conn)
+    sid, items = placement.start_session(conn, per_level=3, seed=42)
+    lapsed, retained, new = [it["vocab_id"] for it in items if it["level"] == 5]
+    for idx, it in enumerate(items):
+        respond(conn, sid, it, idx, it["vocab_id"] in (lapsed, retained))
+    placement.finish_session(conn, sid, now=NOW)
+    later = NOW + timedelta(days=5)
+    review_item(conn, "vocab", str(lapsed), "recognition", rating=1, now=later)
+    review_item(conn, "vocab", str(new), "production", rating=3, now=later)
+    assert known_vocab_ids(conn) == {str(retained)}
+
+    sid, items = placement.start_session(conn, per_level=3, seed=42)
+    for idx, it in enumerate(items):
+        respond(conn, sid, it, idx, it["vocab_id"] in (lapsed, new))
+    placement.finish_session(conn, sid, now=later)
+    assert known_vocab_ids(conn) == {str(retained), str(new)}
+
+
 def test_answer_rejects_bad_index_and_closed_session(tmp_path):
     conn = connect(tmp_path / "t.db"); init_db(conn)
     seed_vocab(conn)
@@ -107,32 +170,52 @@ def test_answer_rejects_bad_index_and_closed_session(tmp_path):
         pass
 
 
-def test_bulk_seeding_avoids_per_card_sleep(tmp_path):
-    import time
-    conn = connect(tmp_path / "t.db"); init_db(conn)
+def test_perfect_sample_does_not_seed_the_rest_of_a_large_deck():
+    conn = connect(":memory:"); init_db(conn)
     seed_vocab(conn, per_level=300)
     sid, items = placement.start_session(conn, per_level=5, seed=42)
     for idx, it in enumerate(items):
         respond(conn, sid, it, idx, not it["pseudo"])
-    t0 = time.monotonic()
     result = placement.finish_session(conn, sid, now=NOW)
-    elapsed = time.monotonic() - t0
-    assert result["status"] == "finished"
-    # 1,500 seeded cards; the fsrs Card() default path sleeps 1ms per card,
-    # which would take >= 1.5s here and freeze the single-threaded API.
-    assert elapsed < 0.75, f"bulk seeding took {elapsed:.2f}s"
+    assert all(info["ratio"] == 1.0 for info in result["per_level"].values())
+    assert known_vocab_ids(conn) == {str(it["vocab_id"]) for it in items if not it["pseudo"]}
 
 
 def test_filters_ambiguous_and_affix_items(tmp_path):
     conn = connect(tmp_path / "t.db"); init_db(conn)
     seed_vocab(conn)
-    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('a','same','a',5)")
-    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('b','same','b',5)")
+    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('花','はな','flower',5)")
+    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('鼻','はな','nose',5)")
     conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES ('～冊','～さつ','counter',5)")
     conn.commit()
     _, items = placement.start_session(conn, per_level=14, seed=42)
     readings = {it["reading"] for it in items}
-    assert "same" not in readings and "～さつ" not in readings
+    assert "はな" not in readings and "～さつ" not in readings
+
+
+def test_only_kana_readings_are_eligible_even_on_resume():
+    conn = connect(":memory:"); init_db(conn)
+    conn.executemany("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,4)",
+                     [("いただく", "頂く", "receive"), ("無", "", "none"), ("コーヒー", "コーヒー", "coffee")])
+    sid, items = placement.start_session(conn, seed=2)
+    assert [it['reading'] for it in items if not it['pseudo']] == ['コーヒー']
+    # A session started before the upgrade may contain an invalid pending prompt.
+    items.insert(0, {**next(it for it in items if not it['pseudo']), 'reading': '頂く', 'vocab_id': 1})
+    conn.execute('UPDATE placement_sessions SET payload_json=? WHERE id=?', (json.dumps(items), sid))
+    _, saved, resumed = placement.start_or_resume(conn)
+    first = placement.session_state(saved)['item']
+    assert resumed and first['reading'] != '頂く'
+    assert placement.answer(conn, sid, first['index'], False)['answered'] == 1
+
+
+def test_supplemental_lesson_words_are_not_jlpt_prompts_or_choices():
+    conn = connect(":memory:"); init_db(conn)
+    seed_vocab(conn, per_level=4)
+    conn.execute(
+        "INSERT INTO vocab_items(expression,reading,meaning,jlpt_level,supplemental)"
+        " VALUES ('レシート','れしーと','receipt',5,1)")
+    _, items = placement.start_session(conn, per_level=5, seed=42)
+    assert all(it["reading"] != "れしーと" and "receipt" not in it["choices"] for it in items)
 
 
 def test_adaptive_tie_breaker_and_resume(tmp_path):

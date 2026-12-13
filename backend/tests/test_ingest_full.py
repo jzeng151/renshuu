@@ -13,6 +13,9 @@ pytestmark = pytest.mark.skipif(
 
 def test_full_ingest_matches_verified_counts(tmp_path):
     conn = connect(tmp_path / "full.db"); init_db(conn)
+    # An upgrade may re-ingest the source deck after lesson words were added.
+    conn.execute("INSERT INTO vocab_items(expression,reading,meaning,jlpt_level,supplemental)"
+                 " VALUES ('レシート','レシート','receipt',5,1)")
     report = run_ingest(conn, SRC)
     assert report["kanji_by_level"] == VERIFIED_KANJI
     assert report["vocab_expr_by_level"] == VERIFIED_VOCAB_EXPR

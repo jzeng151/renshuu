@@ -23,7 +23,8 @@ def run_ingest(conn, src_dir):
     kanji_by_level = dict(conn.execute(
         "SELECT jlpt_level, COUNT(*) FROM kanji_items WHERE jlpt_level IS NOT NULL GROUP BY jlpt_level"))
     vocab_expr = dict(conn.execute(
-        "SELECT jlpt_level, COUNT(DISTINCT expression) FROM vocab_items GROUP BY jlpt_level"))
+        "SELECT jlpt_level, COUNT(DISTINCT expression) FROM vocab_items"
+        " WHERE supplemental=0 GROUP BY jlpt_level"))
     return {"kanji_by_level": kanji_by_level,
             "vocab_expr_by_level": vocab_expr,
             "components": kstats["components"],
