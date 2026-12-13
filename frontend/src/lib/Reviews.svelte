@@ -1,11 +1,15 @@
 <script>
   import { getContext, onDestroy } from 'svelte'
+  import DeckLesson from './DeckLesson.svelte'
   import JapaneseText from './JapaneseText.svelte'
   import Gloss from './Gloss.svelte'
   import { getDue, answerReview, getItemDetail, playAudio, stopAudio } from './api.js'
   const settings = getContext('readingAids')
   /** @type {{embedded?: boolean, recall?: number[]}} */
   let { embedded = false, recall = [] } = $props()
+  let studying = $state(false), level = $state(5)
+  /** @type {number[]} */
+  let deckRecall = $state([])
   /** @type {Array<{ item_type: string, item_id: string, direction: string }>} */
   let queue = $state([])
   const current = $derived(queue[0])
@@ -19,8 +23,9 @@
     loading = true
     revealed = false
     try {
-      queue = await getDue(20, recall)
-      requestId = current ? crypto.randomUUID() : null
+      queue = await getDue(20, embedded ? recall : deckRecall)
+      // getRandomValues also works on a phone using the local HTTP server.
+      requestId = current ? crypto.getRandomValues(new Uint32Array(4)).join('-') : null
       detail = null
       if (current) {
         try { detail = await getItemDetail(current.item_type, current.item_id) }
@@ -32,6 +37,12 @@
     } finally {
       loading = false
     }
+  }
+  /** @param {number[]} [ids] */
+  function returnToReviews(ids = []) {
+    studying = false
+    deckRecall = ids
+    load()
   }
   async function rate(rating) {
     if (busy || !revealed) return
@@ -52,13 +63,19 @@
   onDestroy(() => { if (isCorrection) stopAudio(settings) })
 </script>
 
+{#if !embedded && !studying}
+  <button disabled={loading || busy || rateFailed} onclick={() => { stopAudio(settings); studying = true }}>Learn deck words</button>
+{/if}
 <section class:embedded class="review-view">
-  {#if loading}
+  {#if studying}
+    <DeckLesson bind:level onexit={returnToReviews} />
+  {:else if loading}
     <p role="status"><JapaneseText text="読み込み中…" /></p>
   {:else if loadFailed}
     <p class="error"><JapaneseText text="Backendに接続できません。" /> <button onclick={load}><JapaneseText text="再試行" center /></button></p>
-  {:else if isCorrection && (!detail?.learner_form || !detail?.corrected_form)}
-    <p class="error" role="alert"><JapaneseText text="復習する文を読み込めませんでした。" /> <button onclick={load}><JapaneseText text="再試行" center /></button></p>
+  {:else if current && (!detail || (isCorrection && (!detail.learner_form || !detail.corrected_form))
+                          || (current.item_type === 'vocab' && (!detail.expression || !detail.meaning)))}
+    <p class="error" role="alert"><JapaneseText text="復習カードを読み込めませんでした。" /> <button onclick={load}><JapaneseText text="再試行" center /></button></p>
   {:else if current}
     <div class="review-orbit">
       <div class="review-card">
@@ -75,7 +92,7 @@
           {/if}
         {:else if detail && current.item_type === 'vocab'}
           {#if current.direction === 'production'}
-            <p class="review-prompt">{detail.meaning}</p>
+            <p class="review-prompt"><Gloss text={detail.meaning} /></p>
             {#if revealed}
               <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
@@ -84,7 +101,7 @@
             <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
             {#if revealed}
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
-              <p>{detail.meaning}</p>
+              <p><Gloss text={detail.meaning} /></p>
             {/if}
           {/if}
         {:else if detail && current.item_type === 'kanji'}
