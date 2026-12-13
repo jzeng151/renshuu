@@ -43,7 +43,7 @@ def _kanjivg_dir():
 
 
 class AnswerBody(BaseModel):
-    item_type: Literal["vocab", "kanji", "grammar", "component"]
+    item_type: Literal["vocab", "kanji", "grammar", "component", "correction"]
     item_id: str
     direction: Literal["recognition", "production"]
     rating: Literal[1, 2, 3, 4]
@@ -228,6 +228,17 @@ async def item_detail(item_type: str, item_id: str, request: Request):
             raise HTTPException(404, "no such component")
         return {"item_type": "component", "component": row["component"],
                 "strokes": row["strokes"], "meanings": json.loads(row["meanings"])}
+    if item_type == "correction":
+        row = conn.execute(
+            "SELECT e.learner_form, e.corrected_form, e.note, e.error_type,"
+            " t.title AS scene, t.register FROM error_records e"
+            " JOIN attempts a ON a.id=e.attempt_id"
+            " JOIN conversation_tasks t ON t.id=a.task_id"
+            " WHERE e.accepted=1 AND e.id=:id AND CAST(e.id AS TEXT)=:id",
+            {"id": item_id}).fetchone()
+        if row is None:
+            raise HTTPException(404, "no such correction")
+        return {"item_type": "correction", **dict(row)}
     raise HTTPException(422, "unknown item type")
 
 
@@ -274,6 +285,16 @@ async def get_due(request: Request, limit: int = Query(50, gt=0, le=500)):
 
 @router.post("/reviews/answer")
 async def post_answer(body: AnswerBody, request: Request):
+    if body.item_type == "correction":
+        if body.direction != "production":
+            raise HTTPException(422, "corrections are production only")
+        # review_item can create missing cards. Only acceptance may do that here.
+        card = request.app.state.conn.execute(
+            "SELECT 1 FROM knowledge_state k JOIN error_records e ON e.id=k.item_id"
+            " WHERE k.item_type='correction' AND k.item_id=? AND k.direction='production'"
+            " AND e.accepted=1", (body.item_id,)).fetchone()
+        if card is None:
+            raise HTTPException(404, "no such correction card")
     try:
         return review_item(request.app.state.conn, body.item_type, body.item_id,
                            body.direction, body.rating, request_id=body.request_id)

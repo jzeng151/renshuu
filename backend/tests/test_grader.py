@@ -1,7 +1,10 @@
 import json
+import sqlite3
+from datetime import datetime, timezone
 import httpx
 import pytest
 from app.db import connect, init_db
+from app.engine.fsrs_scheduler import due_items, review_item
 from app.engine.scenarios import seed_scenarios
 from app.engine.grader import grade_attempt, accept_error, GRADER_SCHEMA, VALID_TYPES
 from app.speech.llm import LLMClient
@@ -60,7 +63,9 @@ async def test_grade_attempt_stores_errors(tmp_path):
     rows = conn.execute("SELECT * FROM error_records WHERE attempt_id=1").fetchall()
     assert {r["error_type"] for r in rows} == {"lexical", "register"}
     lex = next(r for r in rows if r["error_type"] == "lexical")
-    assert lex["vocab_item_id"] == 1  # matched 見る via lemma
+    # 見る is in the deck, but the exercise is the corrected phrase, not a lemma.
+    assert lex["vocab_item_id"] is None
+    assert result["errors"][0]["vocab_item_id"] is None
 
 
 @pytest.mark.anyio
@@ -86,33 +91,65 @@ async def test_grade_empty_transcript_skips_llm(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM error_records").fetchone()[0] == 0
 
 
-def test_accept_error_resets_production_card(tmp_path):
+@pytest.mark.parametrize("error_type,learner,corrected,old_vocab_id", [
+    ("lexical", "海で写真を作りました", "海で写真を撮りました", None),
+    ("lexical", "見れました", "見られました", 1),  # unaccepted legacy match
+    ("grammar", "駅に会います", "駅で会います", None),
+    ("register", "うん", "はい", None),
+], ids=["lexical", "legacy-match", "grammar", "register"])
+def test_accept_error_schedules_only_the_correction_immediately(
+        tmp_path, error_type, learner, corrected, old_vocab_id):
     conn = make_conn(tmp_path)
     conn.execute(
-        "INSERT INTO error_records(attempt_id, error_type, learner_form, corrected_form, vocab_item_id)"
-        " VALUES (1, 'lexical', '見れました', '見られました', 1)")
+        "INSERT INTO error_records(id, attempt_id, error_type, learner_form, corrected_form, vocab_item_id)"
+        " VALUES (7, 1, ?, ?, ?, ?)", (error_type, learner, corrected, old_vocab_id))
     conn.commit()
-    accept_error(conn, error_id=1)
-    row = conn.execute(
-        "SELECT * FROM knowledge_state WHERE item_type='vocab' AND item_id='1'"
-        " AND direction='production'").fetchone()
-    assert row is not None
-    assert conn.execute("SELECT accepted FROM error_records WHERE id=1").fetchone()[0] == 1
+    accept_error(conn, error_id=7)
+    assert [(r["item_type"], r["item_id"], r["direction"]) for r in due_items(conn)] == [
+        ("correction", "7", "production")]
+    assert len(due_items(conn, now=datetime.max.replace(tzinfo=timezone.utc))) == 1
+    assert conn.execute("SELECT accepted FROM error_records WHERE id=7").fetchone()[0] == 1
 
 
-def test_accept_error_twice_does_not_repenalize(tmp_path):
+@pytest.mark.anyio
+async def test_reaccept_after_answer_preserves_schedule(tmp_path):
+    conn = make_conn(tmp_path)
+    result = await grade_attempt(conn, attempt_id=1, llm=llm_json(GRADE_JSON))
+    error_id = result["errors"][0]["id"]
+    accept_error(conn, error_id)
+    [card] = due_items(conn)
+    answer = review_item(conn, card["item_type"], card["item_id"], card["direction"], rating=4)
+    accept_error(conn, error_id)
+    assert due_items(conn) == []
+    [scheduled] = due_items(conn, now=datetime.max.replace(tzinfo=timezone.utc))
+    assert scheduled["due"] == answer["due"]
+    assert scheduled["state"] == answer["state"]
+
+
+def test_startup_and_replay_leave_previously_accepted_history_alone(tmp_path):
     conn = make_conn(tmp_path)
     conn.execute(
-        "INSERT INTO error_records(attempt_id, error_type, learner_form, corrected_form, vocab_item_id)"
-        " VALUES (1, 'lexical', '見れました', '見られました', 1)")
+        "INSERT INTO error_records(attempt_id, error_type, learner_form, corrected_form,"
+        " vocab_item_id, accepted) VALUES (1, 'lexical', '見れました', '見られました', 1, 1)")
+    old = review_item(conn, "vocab", "1", "production", rating=1)
+    init_db(conn)
+    accept_error(conn, error_id=1)
+    [card] = due_items(conn, now=datetime.max.replace(tzinfo=timezone.utc))
+    assert (card["item_type"], card["item_id"], card["due"]) == ("vocab", "1", old["due"])
+
+
+def test_card_write_failure_leaves_error_unaccepted_and_retryable(tmp_path):
+    conn = make_conn(tmp_path)
+    conn.execute(
+        "INSERT INTO error_records(attempt_id, error_type, learner_form, corrected_form)"
+        " VALUES (1, 'register', 'うん', 'はい')")
     conn.commit()
+    conn.execute("""CREATE TEMP TRIGGER reject_card AFTER INSERT ON knowledge_state
+                    BEGIN SELECT RAISE(ABORT, 'card failed'); END""")
+    with pytest.raises(sqlite3.IntegrityError, match="card failed"):
+        accept_error(conn, error_id=1)
+    assert conn.execute("SELECT accepted FROM error_records WHERE id=1").fetchone()[0] == 0
+    assert due_items(conn) == []
+    conn.execute("DROP TRIGGER reject_card")
     accept_error(conn, error_id=1)
-    before = conn.execute(
-        "SELECT card_json, due FROM knowledge_state WHERE item_type='vocab'"
-        " AND item_id='1' AND direction='production'").fetchone()
-    accept_error(conn, error_id=1)
-    after = conn.execute(
-        "SELECT card_json, due FROM knowledge_state WHERE item_type='vocab'"
-        " AND item_id='1' AND direction='production'").fetchone()
-    assert (after["card_json"], after["due"]) == (before["card_json"], before["due"])
-    assert conn.execute("SELECT accepted FROM error_records WHERE id=1").fetchone()[0] == 1
+    assert len(due_items(conn)) == 1

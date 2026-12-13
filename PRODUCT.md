@@ -67,7 +67,7 @@ review-load preview; generated input passages behind the coverage gate;
 task-based conversation in text or push-to-talk voice across casual, polite, and
 keigo registers, with a weekly register mix; post-conversation grading that emits
 lexical, grammar, and register errors and feeds accepted corrections back into SRS
-as production-direction cards; fluency metrics from ASR word timestamps; a
+as corrected-phrase recall cards with an immediate self-check; fluency metrics from ASR word timestamps; a
 dashboard; a dedicated sources and attribution screen.
 
 Adaptive furigana is a derived rule, not a stored field: at render time any word
