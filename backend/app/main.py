@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 from app.db import connect, init_db, DEFAULT_DB
+from app.api.outcomes import router as outcomes_router
 from app.api.routes import router
 from app.engine.scenarios import seed_scenarios, seed_retell_task
 from app.engine.grammar_seed import seed_grammar
@@ -101,6 +102,7 @@ def create_app(llm=None, tts=None):
                        allow_origins=["http://localhost:5173"],
                        allow_methods=["*"], allow_headers=["*"])
     app.include_router(router)
+    app.include_router(outcomes_router)
     return app
 
 

@@ -101,6 +101,9 @@ appropriate words; an unplaced learner may receive frequent fallback lines.
    line, not a live response to what you said. Retell the scenario without hints.
 4. Accept a correction after conversation to practice the corrected expression
    in **Reviews**, including grammar and politeness corrections.
+5. After a conversation with at least one reply, you can record whether you
+   completed the task without help, with help, or not yet. **Dashboard** groups
+   these self-checks by scenario. They do not change your review schedule.
 
 Each of the ten scenarios teaches six expressions, up to three at a time.
 Already-studied words fill any remaining practice slots. After both sets,

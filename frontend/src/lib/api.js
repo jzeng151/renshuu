@@ -23,6 +23,10 @@ export const startConversation = (task_id, target_items = [], target_ids = []) =
   j('POST', '/api/conversation/start', { task_id, target_items, target_ids })
 export const sendTurn = (cid, text) => j('POST', `/api/conversation/${cid}/turn`, { text })
 export const finishConversation = (cid) => j('POST', `/api/conversation/${cid}/finish`, null)
+export const getOutcomes = () => j('GET', '/api/outcomes')
+/** @param {number} attemptId @param {'independent'|'with_help'|'not_yet'} outcome */
+export const saveOutcome = (attemptId, outcome) =>
+  j('PUT', `/api/attempts/${attemptId}/outcome`, { outcome })
 export const ttsUrl = (text, speed = 1.0, speaker = 1) =>
   `/api/tts?text=${encodeURIComponent(text)}&speed=${speed}&speaker=${speaker}`
 export const getTtsSpeakers = () => j('GET', '/api/tts/speakers')

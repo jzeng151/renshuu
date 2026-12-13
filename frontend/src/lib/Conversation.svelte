@@ -1,18 +1,31 @@
 <script>
   import { getContext, onDestroy } from 'svelte'
   import JapaneseText from './JapaneseText.svelte'
+  import OutcomeCheck from './OutcomeCheck.svelte'
   import { getConversationTasks, startConversation, sendTurn, finishConversation,
            playAudio, stopAudio, transcribe, postMetrics, gradeAttempt, acceptError } from './api.js'
   const settings = getContext('readingAids')
   // preselect (from the session composer) auto-starts a specific task with its
   // target items; null means the standalone tab, which lists tasks as before.
   let { preselect = null, embedded = false, onadvance = null, phase = $bindable('chat') } = $props()
-  let tasks = $state([]), convo = $state(null), log = $state([]), draft = $state('')
+  /** @type {{id: number, title: string, register: string}[]} */
+  let tasks = $state([])
+  /** @type {{who: string, text: string, fallback?: boolean}[]} */
+  let log = $state([])
+  let draft = $state('')
+  /** @type {{conversation_id: number} | null} */
+  let convo = $state(null)
   let busy = $state(false), done = $state(false), loadFailed = $state(false)
   let endFailed = $state(false)
-  let rec = $state(null), recording = $state(false), transcribing = $state(false), segments = $state([]),
-      feedback = $state(null)
+  let rec = $state(null), recording = $state(false), transcribing = $state(false)
+  /** @type {Awaited<ReturnType<typeof transcribe>>['words'][]} */
+  let segments = $state([])
+  /** @type {{metrics: Awaited<ReturnType<typeof postMetrics>>,
+   *          grade: Awaited<ReturnType<typeof gradeAttempt>>, attemptId: number | null} | null} */
+  let feedback = $state(null)
   let starting = $state(false)
+  let hasReply = false
+  let goal = $state('')
   let held = false, mediaStream = null, asrController = null, destroyed = false
   async function load() {
     try {
@@ -24,9 +37,12 @@
   }
   async function begin(id, target_items = [], target_ids = []) {
     try {
-      convo = await startConversation(id, target_items, target_ids)
-      log = [{ who: 'partner', text: convo.opening }]
-      if (convo.known_words < 50) {
+      const started = await startConversation(id, target_items, target_ids)
+      convo = started
+      goal = started.goal ?? ''
+      hasReply = false
+      log = [{ who: 'partner', text: started.opening }]
+      if (started.known_words < 50) {
         log = [{ who: 'partner', text: '単語の勉強がまだ少ないみたい。先にPlacementをやってみて。' },
                ...log]
       }
@@ -38,13 +54,14 @@
     }
   }
   async function send() {
-    if (busy || !draft.trim()) return
+    if (busy || endFailed || !convo || !draft.trim()) return
     busy = true
     try {
       const text = draft.trim()
       draft = ''
       log = [...log, { who: 'me', text }]
       const reply = await sendTurn(convo.conversation_id, text)
+      hasReply = true
       log = [...log, { who: 'partner', text: reply.text, fallback: reply.fallback }]
       speak(reply.text)
     } catch (e) {
@@ -127,29 +144,33 @@
     playAudio(settings, text)
   }
   async function end() {
+    if (busy || !convo) return false
+    busy = true
+    phase = 'saving'
     const cid = convo.conversation_id
     let fin
     try {
       fin = await finishConversation(cid)
     } catch (e) {
       endFailed = true
-      convo = null; segments = []
+      busy = false
+      // A lost response doesn't tell us whether the server committed the finish.
+      // Keep the attempt and recording metrics, but don't send additional turns.
+      if (!destroyed) phase = 'chat'
       return false
     }
+    endFailed = false
     let metrics = null
     if (segments.length) {
       try { metrics = await postMetrics(fin.attempt_id, segments) } catch (e) { metrics = null }
     }
     let grade = null
     try { grade = await gradeAttempt(fin.attempt_id) } catch (e) { grade = null }
-    feedback = { metrics, grade }
+    feedback = { metrics, grade, attemptId: hasReply ? fin.attempt_id : null }
+    busy = false
     if (!destroyed) phase = 'feedback'
     done = true; convo = null; segments = []
     return true
-  }
-  async function advance() {
-    if (convo) { await end(); return }
-    onadvance?.()
   }
   async function accept(err) {
     if (phase === 'saving' || err.accepted) return
@@ -188,6 +209,9 @@
 </script>
 
 <section class:embedded class="conversation-view">
+  {#if !embedded && goal && (convo || feedback?.attemptId)}
+    <p class="goal">{goal}</p>
+  {/if}
   {#if convo}
     <div class="conversation-log" aria-live="polite">
       {#each log as m}
@@ -202,30 +226,37 @@
           {/if}
         </article>
       {/each}
-      {#if busy}<p class="chalk-note"><JapaneseText text="相手が考えています…" /></p>{/if}
+      {#if phase === 'saving'}
+        <p class="chalk-note" role="status">Finishing conversation…</p>
+      {:else if busy}
+        <p class="chalk-note"><JapaneseText text="相手が考えています…" /></p>
+      {/if}
     </div>
     <div class="conversation-composer">
-      <button class="primary talk-button" disabled={busy || starting || transcribing}
-              onpointerdown={holdStart} onpointerup={holdStop}
-              onpointercancel={holdStop} onlostpointercapture={holdStop}>
-        <JapaneseText text={recording ? '録音中… 離して送る' : transcribing ? '音声を送信中…' : '押して話す'} center />
-      </button>
-      <input aria-label="返事を書く" lang="ja" bind:value={draft} disabled={busy || transcribing}
-             onkeydown={(e) => e.key === 'Enter' && send()} placeholder="返事を書く" />
-      <button disabled={busy || transcribing || !draft.trim()} onclick={send}><JapaneseText text="送る" center /></button>
-      {#if embedded}
-        <button class="advance" disabled={busy || recording || starting || transcribing} onclick={advance}><JapaneseText text="会話を終えて採点" center /></button>
+      {#if endFailed}
+        <span class="error" role="alert">Could not confirm the conversation was saved.</span>
+        <button disabled={busy} onclick={end}>Retry finish</button>
       {:else}
-        <button class="advance" disabled={busy || recording || starting || transcribing} onclick={end}><JapaneseText text="会話を終わる" center /></button>
+        <button class="primary talk-button" disabled={busy || starting || transcribing}
+                onpointerdown={holdStart} onpointerup={holdStop}
+                onpointercancel={holdStop} onlostpointercapture={holdStop}>
+          <JapaneseText text={recording ? '録音中… 離して送る' : transcribing ? '音声を送信中…' : '押して話す'} center />
+        </button>
+        <input aria-label="返事を書く" lang="ja" bind:value={draft} disabled={busy || transcribing}
+               onkeydown={(e) => e.key === 'Enter' && send()} placeholder="返事を書く" />
+        <button disabled={busy || transcribing || !draft.trim()} onclick={send}><JapaneseText text="送る" center /></button>
+        <button class="advance" disabled={busy || recording || starting || transcribing} onclick={end}>
+          <JapaneseText text={embedded ? '会話を終えて採点' : '会話を終わる'} center />
+        </button>
       {/if}
     </div>
   {:else}
     <div class="conversation-results">
       {#if done}<p><JapaneseText text="おつかれさま。会話を保存しました。" /></p>{/if}
-      {#if endFailed}
-        <p class="error"><JapaneseText text="会話を保存できませんでした。サーバーに届いていません。" /></p>
-      {/if}
       {#if feedback}
+        {#if feedback.attemptId}
+          <OutcomeCheck attemptId={feedback.attemptId} bind:phase />
+        {/if}
         {#if feedback.grade}
           {#if feedback.grade.errors.length === 0}<p><JapaneseText text="間違いは見つかりませんでした。" /></p>{/if}
           {#each feedback.grade.errors as err}

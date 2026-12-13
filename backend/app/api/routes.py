@@ -422,6 +422,7 @@ async def conversation_start(body: ConversationStartBody, request: Request):
     cid = convo.attempt_id
     request.app.state.conversations[cid] = convo
     return {"conversation_id": cid, "opening": convo.task["opening"],
+            "goal": LESSONS.get(convo.task["title"], {}).get("goal"),
             "opening_romaji": romanize(convo.task["opening"]),
             "register": convo.task["register"], "known_words": len(convo.known)}
 
@@ -454,9 +455,17 @@ async def conversation_turn(cid: int, body: TurnBody, request: Request):
 async def conversation_finish(cid: int, request: Request):
     convo = _active_conversation(request, cid)
     if convo is None:
+        # A saved finish may have lost its HTTP response. Replay the receipt,
+        # not the write, and never treat a fluency retell as a conversation.
+        finished = request.app.state.conn.execute(
+            "SELECT a.id FROM attempts a JOIN conversation_tasks t ON a.task_id=t.id"
+            " WHERE a.id=? AND a.finished_at IS NOT NULL AND t.hidden=0", (cid,)).fetchone()
+        if finished is not None:
+            return {"attempt_id": finished["id"]}
         raise HTTPException(404, "no such active conversation")
+    attempt_id = convo.finish()
     request.app.state.conversations.pop(cid, None)
-    return {"attempt_id": convo.finish()}
+    return {"attempt_id": attempt_id}
 
 
 @router.get("/dashboard")

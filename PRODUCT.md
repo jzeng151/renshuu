@@ -26,8 +26,10 @@ consistent with the owner's own Duolingo experience).
 
 Success is measured inside the app as a fluency trend computed from the learner's
 own recorded speech: speech rate in morae/min, mid-clause pauses/min, and
-self-repairs, over rolling 4-week windows. Secondary: the FSRS-tracked known set
-growing across vocab, kanji, and grammar.
+self-repairs, over rolling 4-week windows. A secondary measure is growth in
+the FSRS known set across vocab, kanji, and grammar. Conversation self-checks
+track whether the learner reports accomplishing each task without help, with
+help, or not yet. They are separate from grading and the FSRS known set.
 
 ## Positioning
 
