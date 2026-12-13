@@ -92,11 +92,13 @@ appropriate words; an unplaced learner may receive frequent fallback lines.
 2. In **Words**, listen to each example and try saying it with one detail
    changed. **Add to reviews** schedules separate recognition and recall cards.
    **Practice recall** puts the lesson's due speaking prompts first.
-   Skipping the lesson does not add cards or mark the words known.
+   Skipping the lesson does not add cards or mark the words known. If you've
+   practiced this scenario before, you can still use the earlier words.
 3. Continue to listening and conversation. The same words become permitted
    practice targets for this session. If the local model is down, placement
    is too small, or no suitable passage is generated, listening reuses the
-   lesson examples and labels them as such. Retell the scenario without hints.
+   lesson examples and labels them as such. A **Scripted reply** is a prepared
+   line, not a live response to what you said. Retell the scenario without hints.
 4. Accept a correction after conversation to practice the corrected expression
    in **Reviews**, including grammar and politeness corrections.
 

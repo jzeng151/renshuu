@@ -24,6 +24,29 @@ def test_vocab_detail_has_furigana_and_meaning(client):
     assert d["furigana"][0]["ruby"] == "がっこう"  # no kanji known yet
 
 
+def test_item_and_reading_aids_agree_with_the_selected_homograph(client):
+    conn = client.app.state.conn
+    with conn:
+        conn.executemany('INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,5)',
+                         [('開く', 'あく', 'become open'), ('開く', 'ひらく', 'hold an event'),
+                          ('レジ袋', 'レジぶくろ', 'shopping bag')])
+    for item, kana, latin in [(2, 'あく', 'aku'), (3, 'ひらく', 'hiraku')]:
+        detail = client.get(f'/api/items/vocab/{item}').json()
+        assert detail['furigana'] == [{'surface': '開く', 'ruby': kana}]
+        body = {'text': '開く', 'vocab_ids': [item]}
+        assert client.post('/api/furigana', json=body).json() == {
+            'tokens': detail['furigana'], 'romaji': latin}
+    assert client.get('/api/items/vocab/2').json()['pitch_accent'] is None
+    body = {'text': 'レジ袋は要りません。', 'vocab_ids': [4], 'romaji_mode': 'all'}
+    aids = client.post('/api/furigana', json=body).json()
+    assert aids['tokens'][0] == {'surface': 'レジ袋', 'ruby': 'れじぶくろ'}
+    assert aids['romaji'].startswith('rejibukuro wa ')
+    body.update(furigana_mode='off', romaji_mode='unknown')
+    independent = client.post('/api/furigana', json=body).json()
+    assert not any(t['ruby'] for t in independent['tokens'])
+    assert independent['romaji'].startswith('rejibukuro ')
+
+
 def test_kanji_detail_and_404s(client):
     d = client.get("/api/items/kanji/学").json()
     assert d["meanings"] == ["study"] and d["components"] == ["子"]

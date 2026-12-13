@@ -13,7 +13,7 @@ def client(tmp_path, monkeypatch):
         for i in range(3):
             conn.execute(
                 "INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,5)",
-                (f"w{i}", f"r{i}", f"m{i}"))
+                (f"w{i}", "あいう"[i], f"m{i}"))
         conn.commit()
         yield c
 

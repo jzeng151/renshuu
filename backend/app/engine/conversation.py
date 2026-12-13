@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from datetime import datetime, timezone
 from app.engine.coverage import known_lemma_set, check_coverage, CONVERSATION_MIN
@@ -125,6 +126,9 @@ class Conversation:
                     reply = candidate.strip()
                     break
                 if attempt == MAX_RETRIES:
+                    logging.getLogger(__name__).warning(
+                        'Conversation retries exhausted: coverage=%.3f too_long=%s',
+                        result['ratio'], _too_long(candidate))
                     break
                 candidate = await self.llm.chat(
                     self.messages + [{"role": "user",

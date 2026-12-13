@@ -34,6 +34,31 @@ def analyze(text):
     return tokens
 
 
+def reading_tokens(text, readings=None):
+    """Use selected vocabulary only at token boundaries, never inside another word."""
+    tokens = analyze(text)
+    if not readings:
+        return tokens
+    result = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        end = i + 1
+        surface = token["surface"]
+        # UniDic may split a compound (レジ + 袋) and miss its voiced reading.
+        for j in range(i, len(tokens)):
+            if j > i:
+                surface += tokens[j]["surface"]
+            if surface in readings:
+                token = {**tokens[j], "surface": surface, "kana": readings[surface]}
+                end = j + 1
+            if not any(word.startswith(surface) and word != surface for word in readings):
+                break
+        result.append(token)
+        i = end
+    return result
+
+
 def is_content(token):
     if token["pos1"] not in CONTENT_POS1:
         return False
@@ -46,12 +71,16 @@ def content_lemmas(text):
     return {t["lemma"] for t in analyze(text) if is_content(t)}
 
 
-def pitch_accent(text):
+def pitch_accent(text, reading=None):
     # UniDic aType: accent nucleus mora (0 = heiban). Only meaningful for a
     # single lexical unit; multi-token input returns None. '*' or '' = unknown.
     words = _get_tagger()(text)
     if len(words) != 1:
         return None
+    if reading:
+        katakana = ''.join(chr(ord(c) + 0x60) if 'ぁ' <= c <= 'ゖ' else c for c in reading)
+        if words[0].feature.kana != katakana:
+            return None  # The accent belongs to a different reading of this spelling.
     a = words[0].feature.aType
     if not a or a == "*":
         return None

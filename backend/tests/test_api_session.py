@@ -68,6 +68,7 @@ def test_chosen_scenario_previews_its_words_without_touching_progress(learner):
     assert plan['conversation']['task']['id'] == store['id']
     words = plan['lesson']['words']
     assert [w['expression'] for w in words] == ['コンビニ', 'レジ袋', 'レシート']
+    assert plan['conversation']['targets'][1]['romaji'] == 'rejibukuro'
     assert [t['id'] for t in plan['conversation']['targets']] == [w['id'] for w in words]
     assert plan['lesson']['goal'] and plan['lesson']['retell']
     assert learner.get('/api/reviews/due').json() == []

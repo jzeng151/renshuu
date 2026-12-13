@@ -51,12 +51,13 @@ async def test_passing_passage_returned(conn, anyio_backend):
 
 
 @pytest.mark.anyio
-async def test_retries_then_best_effort(conn, anyio_backend):
+async def test_retries_then_best_effort(conn, anyio_backend, caplog):
     _seed_known(conn, WORDS)
     # three failing candidates: returns the last one flagged passes=False
     bad = "量子力学は難解な学問体系である。"
     r = await generate_passage(conn, _llm([bad, bad, bad]), min_known=3)
     assert r["passes"] is False and r["text"] == bad
+    assert 'Input retries exhausted' in caplog.text and bad not in caplog.text
 
 
 @pytest.mark.anyio

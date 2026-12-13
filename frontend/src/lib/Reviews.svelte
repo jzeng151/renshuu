@@ -76,11 +76,11 @@
           {#if current.direction === 'production'}
             <p class="review-prompt">{detail.meaning}</p>
             {#if revealed}
-              <h1><JapaneseText text={detail.expression} center /></h1>
+              <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
             {/if}
           {:else}
-            <h1><JapaneseText text={detail.expression} center /></h1>
+            <h1><JapaneseText text={detail.expression} vocabIds={[current.item_id]} center /></h1>
             {#if revealed}
               <p><JapaneseText text={detail.reading} center />{#if detail.pitch_accent !== null} · [{detail.pitch_accent}]{/if}</p>
               <p>{detail.meaning}</p>
