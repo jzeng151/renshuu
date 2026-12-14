@@ -1,4 +1,5 @@
 import pytest
+
 from app.db import connect, init_db
 from app.engine.furigana import annotate, known_kanji_set
 from app.engine.morphology import pitch_accent

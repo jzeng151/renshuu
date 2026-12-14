@@ -1,4 +1,3 @@
-"""Optional learner self-checks for conversation tasks."""
 import json
 from typing import Literal
 

@@ -1,9 +1,3 @@
-"""Remove WaniKani-derived fields from the downloaded kanji dataset.
-
-davidluzgouveia/kanji-data adds wk_* fields taken from the WaniKani API. That
-content is not covered by the dataset's MIT licence and the app does not use
-it, so it is stripped after download. KANJIDIC-derived fields are kept as-is.
-"""
 import json
 import sys
 from pathlib import Path
@@ -12,7 +6,6 @@ DEFAULT = Path(__file__).resolve().parents[1] / "data" / "sources" / "kanji" / "
 
 
 def _dump(data):
-    # Match the upstream layout: 4-space indented objects, compact arrays.
     lines = ["{"]
     items = list(data.items())
     for i, (ch, entry) in enumerate(items):

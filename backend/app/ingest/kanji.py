@@ -20,8 +20,6 @@ def ingest_kanji(conn, src_dir, unicode_dir=None):
 
     for entry in comps:
         meanings = component_meanings(entry["component"], kanji, equivalents, kangxi)
-        # Upsert so re-ingesting an existing database fills in meanings
-        # without resetting which components have been taught.
         conn.execute(
             "INSERT INTO components(component, strokes, meanings) VALUES (?,?,?)"
             " ON CONFLICT(component) DO UPDATE SET"

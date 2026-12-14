@@ -10,17 +10,9 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-# Default is large-v3, not kotoba-whisper: every kotoba *-faster CT2 release
-# ships alignment_heads copied from the large-v3 teacher, referencing decoder
-# layers the distilled model lacks; word_timestamps=True then corrupts the
-# heap (segfault) on CPU and CUDA alike (verified 2026-07-23). Override with
-# ASR_MODEL if a fixed checkpoint appears.
 MODEL_ID = os.environ.get("ASR_MODEL", "large-v3")
 _model = None
-# transcribe() runs in run_in_threadpool, so two concurrent first requests
-# could otherwise both load a multi-GB model.
 _model_lock = threading.Lock()
-# Windows removes search paths when these handles are closed or collected.
 _dll_directory_handles = []
 _cuda_libraries = []
 
@@ -47,7 +39,7 @@ def to_wav16k(src, dst):
     try:
         proc = subprocess.run(
             [executable, "-y", "-i", str(src), "-ar", "16000", "-ac", "1", str(dst)],
-            capture_output=True, timeout=20)
+            capture_output=True, timeout=20, check=False)
     except subprocess.TimeoutExpired as error:
         raise ASRError("FFmpeg timed out while converting audio; try a shorter recording.") from error
     except OSError as error:
@@ -61,8 +53,6 @@ def to_wav16k(src, dst):
 
 
 def _preload_cublas():
-    # pip's CUDA wheels are outside the default loader search paths. Register
-    # their Windows bin directory, or preload the Linux libraries globally.
     try:
         spec = importlib.util.find_spec("nvidia.cublas")
         if spec is None:
@@ -120,7 +110,6 @@ def transcribe(wav_path):
     try:
         segments, _info = _get_model().transcribe(
             str(wav_path), language="ja", word_timestamps=True)
-        # faster-whisper runs inference lazily, when segments is iterated.
         for seg in segments:
             texts.append(seg.text)
             logprobs.append(seg.avg_logprob)

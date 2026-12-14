@@ -1,6 +1,8 @@
+from pathlib import Path
+
 import httpx
 import pytest
-from pathlib import Path
+
 from app.speech.tts import TTSClient, TTSUnavailable, cache_path
 
 
@@ -24,7 +26,7 @@ async def test_synth_writes_cache_and_reuses(tmp_path):
     p1 = await client.synth("こんにちは", speaker=1, speed=1.0)
     p2 = await client.synth("こんにちは", speaker=1, speed=1.0)
     assert p1 == p2 and Path(p1).read_bytes() == b"RIFFfakewav"
-    assert calls["n"] == 2  # query + synthesis once; second call served from cache
+    assert calls["n"] == 2
 
 
 @pytest.mark.anyio

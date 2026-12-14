@@ -1,4 +1,3 @@
-// Native development entrypoint: Bun + uv, with no Bash or Make prerequisite.
 import { spawn } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -36,8 +35,6 @@ function launch(name, command, args, options = {}, required = true) {
 async function stopTree(child) {
   if (!child.pid) return
   if (windows) {
-    // Limit taskkill to the process tree this launcher created. This also stops
-    // uvicorn's reloader and Vite when their uv/Bun parent exits on Ctrl+C.
     await new Promise((done) => {
       const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
         windowsHide: true, stdio: 'ignore',
@@ -57,7 +54,6 @@ async function shutdown(code = 0) {
   stopping = true
   await Promise.all([...children].map(stopTree))
   if (!windows && children.size) {
-    // Allow graceful Python/HTTP shutdown, then stop any remaining owned tree.
     const deadline = Date.now() + 4000
     while (children.size && Date.now() < deadline) {
       await new Promise((done) => setTimeout(done, 100))

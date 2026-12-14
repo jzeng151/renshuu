@@ -1,5 +1,3 @@
-# Overlay applied by scripts/dev_up.sh when docker can reach the GPU
-# (requires configured Docker GPU support; see README.md).
 services:
   backend:
     gpus: all

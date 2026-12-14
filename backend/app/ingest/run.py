@@ -1,18 +1,14 @@
 import sys
 from pathlib import Path
-from app.db import connect, init_db, DEFAULT_DB
-from app.ingest.vocab import ingest_all_vocab
+
+from app.db import DEFAULT_DB, connect, init_db
 from app.ingest.kanji import ingest_kanji
+from app.ingest.vocab import ingest_all_vocab
 
 VERIFIED_KANJI = {5: 79, 4: 166, 3: 367, 2: 367, 1: 1232}
-# Post cross-level-dedup counts (see Task 4 note): per-file audit had N2=1898;
-# 96 N2 entries also live in easier-level files and are kept there instead.
 VERIFIED_VOCAB_EXPR = {5: 710, 4: 666, 3: 2103, 2: 1802, 1: 2685}
-# Guards against a truncated/partial topo.txt silently NULLing topo_order on
-# re-ingest (INSERT OR REPLACE), which would shrink the lesson candidate pool.
 VERIFIED_TOPO_ORDERED = 2310
 VERIFIED_COMPONENTS = 253
-# All but マ and ユ, which are pure shapes with no meaning.
 VERIFIED_COMPONENT_MEANINGS = 251
 
 

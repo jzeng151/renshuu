@@ -120,9 +120,6 @@ CREATE TABLE IF NOT EXISTS review_requests(
 CREATE INDEX IF NOT EXISTS idx_vocab_reading ON vocab_items(reading);
 """
 
-# Additive migrations for columns on tables that already exist in deployed DBs.
-# ALTER TABLE ADD COLUMN raises OperationalError once applied; that is the
-# "already migrated" signal, so the except is not a silent failure hole.
 MIGRATIONS = [
     "ALTER TABLE conversation_tasks ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE components ADD COLUMN meanings TEXT NOT NULL DEFAULT '[]'",
@@ -133,9 +130,6 @@ MIGRATIONS = [
 def connect(path=DEFAULT_DB):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Shared app-wide. check_same_thread=False does NOT make concurrent use safe:
-    # callers must keep access single-threaded (API routes are async on one loop
-    # thread) or hold their own lock. Unsynchronized writes drop data silently.
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
@@ -148,8 +142,6 @@ def _migrate_correction_cards(conn):
     ).fetchone()[0]
     if "'correction'" in sql:
         return
-    # SQLite can't widen a CHECK in place. Explicitly include the DDL in the
-    # transaction and copy existing cards verbatim, without backfilling errors.
     with conn:
         conn.executescript(f"""
             BEGIN IMMEDIATE;

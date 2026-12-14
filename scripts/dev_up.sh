@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Start the full development stack: Ollama, VOICEVOX, the FastAPI backend and
-# the Vite frontend.
-#
-#   scripts/dev_up.sh            native (default; Windows Git Bash, Linux, macOS)
-#   scripts/dev_up.sh --docker   VOICEVOX + backend in Docker, frontend native
-#
-# Native mode runs scripts/dev.mjs (the same launcher as `bun run dev`). Bun
-# loads .env.local, starts Ollama/VOICEVOX from OLLAMA_EXECUTABLE /
-# VOICEVOX_EXECUTABLE when they are not already running, then starts the
-# backend (port 8710) and frontend (port 5173). Ctrl+C stops what it started.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,7 +32,6 @@ if [ "$mode" = native ]; then
   exec bun scripts/dev.mjs
 fi
 
-# --- Docker mode ------------------------------------------------------------
 need docker "Install Docker, or run without --docker."
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is installed but its engine is not running. Start Docker Desktop" >&2
@@ -50,8 +39,6 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-# Reuse the existing native Linux cache and create it as this user before
-# Docker bind-mounts it. Compose callers can override either value.
 export RENSHUU_CONTAINER_USER="${RENSHUU_CONTAINER_USER:-$(id -u):$(id -g)}"
 export HF_CACHE_DIR="${HF_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/huggingface}"
 mkdir -p "$HF_CACHE_DIR"
@@ -80,8 +67,6 @@ wait_for() {
   return 1
 }
 wait_for voicevox http://localhost:50021/version
-# Docker Desktop needs Settings > Resources > Network > Enable host networking
-# for the backend's network_mode: host; see README.md.
 wait_for backend http://localhost:8710/api/conversation/tasks
 
 if curl -fsS --max-time 2 http://localhost:11434/api/tags >/dev/null 2>&1; then

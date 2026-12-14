@@ -8,7 +8,6 @@ def client(tmp_path, monkeypatch):
     from app.main import create_app
     app = create_app()
     with TestClient(app) as c:
-        # seed a little vocab through the app's own connection
         conn = app.state.conn
         for i in range(3):
             conn.execute(
@@ -25,7 +24,7 @@ def test_review_answer_then_due_roundtrip(client):
     assert r.json()["state"] in ("Learning", "Review")
     r = client.get("/api/reviews/due?limit=10")
     assert r.status_code == 200
-    assert isinstance(r.json(), list)
+    assert r.json() == []
 
 
 def test_review_answer_duplicate_request_is_applied_once(client):
@@ -50,10 +49,8 @@ def test_placement_flow(client):
     assert state["result"]["status"] == "finished"
 
 
-def test_kanji_lessons_endpoint(client):
-    r = client.get("/api/lessons/kanji/next?n=3")
-    assert r.status_code == 200
-    assert isinstance(r.json(), list)
+def test_no_kanji_lessons_before_import(client):
+    assert client.get("/api/lessons/kanji/next?n=3").json() == []
 
 
 def test_error_mapping_and_limit_clamp(client):

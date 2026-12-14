@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+
 from app.db import connect, init_db
 from app.ingest.kanji import ingest_kanji
 
@@ -19,7 +20,7 @@ def test_ingest_kanji_merges_sources(tmp_path):
     row = conn.execute("SELECT * FROM kanji_items WHERE kanji='唱'").fetchone()
     assert row["jlpt_level"] == 1
     assert json.loads(row["components"]) == ["口", "日"]
-    assert row["topo_order"] == 3  # 0-indexed position in topo.txt
+    assert row["topo_order"] == 3
 
 
 def test_kanji_without_decomposition_gets_self_component(tmp_path):

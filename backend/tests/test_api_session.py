@@ -1,15 +1,7 @@
 import pytest
-from app.db import connect, init_db
 from fastapi.testclient import TestClient
 
-
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_DB", str(tmp_path / "api.db"))
-    from app.main import create_app
-    app = create_app()
-    with TestClient(app) as c:
-        yield c
+from app.db import connect, init_db
 
 
 def test_plan_shape_and_deliberate_cap(client):
@@ -19,7 +11,6 @@ def test_plan_shape_and_deliberate_cap(client):
     assert plan["fluency"]["timers"] == [120, 90, 60]
     assert "lessons" in plan["srs"] and "due_count" in plan["srs"]
     assert isinstance(plan["retell_task_id"], int)
-    # 20-minute session halves each block; deliberate study never exceeds 1/4
     assert client.get("/api/session/plan?minutes=20").json()["block_minutes"] == 5
 
 
@@ -39,7 +30,6 @@ def test_retell_attempt_created_on_hidden_task(client):
     hidden = conn.execute("SELECT hidden FROM conversation_tasks WHERE id=?",
                           (task_id,)).fetchone()[0]
     assert hidden == 1
-    # metrics endpoint accepts it like any attempt
     m = client.post(f"/api/attempts/{aid}/metrics", json={"segments": []})
     assert m.status_code == 200
 

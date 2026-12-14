@@ -1,12 +1,13 @@
 import hashlib
 import os
 from pathlib import Path
+
 import httpx
 
 DEFAULT_BASE = os.environ.get("VOICEVOX_URL", "http://localhost:50021")
 DEFAULT_CACHE = Path(__file__).resolve().parents[3] / "data" / "tts_cache"
 TIMEOUT_S = 10.0
-DEFAULT_MAX_CACHE_FILES = int(os.environ.get("TTS_MAX_CACHE_FILES", 512))
+DEFAULT_MAX_CACHE_FILES = int(os.environ.get("TTS_MAX_CACHE_FILES", "512"))
 
 
 class TTSUnavailable(Exception):

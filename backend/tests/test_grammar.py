@@ -1,25 +1,19 @@
-import pytest
 from fastapi.testclient import TestClient
-
-
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("APP_DB", str(tmp_path / "api.db"))
-    from app.main import create_app
-    app = create_app()
-    with TestClient(app) as c:
-        yield c
 
 
 def test_seed_has_coarse_n5_n4_groups(client):
     points = client.get("/api/grammar").json()
-    levels = {p["jlpt_level"] for p in points}
-    assert {4, 5} <= levels
-    assert len(points) >= 20
+    groups = {p["pattern"]: p for p in points}
+    assert sum(p['jlpt_level'] in (5, 4) for p in groups.values()) >= 24
+    assert sum(p['jlpt_level'] == 3 for p in groups.values()) >= 6
+    assert groups["助詞 は・が・を"]["jlpt_level"] == 5
+    assert groups["可能形"]["jlpt_level"] == 4
+    assert all(p["explanation"] and p["examples"] for p in points)
 
 
 def test_conditionals_have_distinct_uses_and_examples_on_existing_decks(tmp_path, monkeypatch):
     import json
+
     from app.db import connect, init_db
     from app.main import create_app
     path = tmp_path / 'previous.db'
@@ -60,6 +54,5 @@ def test_checklist_seeds_knowledge_state(client):
     n = conn.execute("SELECT COUNT(*) FROM knowledge_state WHERE item_type='grammar'"
                      " AND state='Review'").fetchone()[0]
     assert n == 3
-    # replay-safe: re-posting must not error or duplicate
     assert client.post("/api/grammar/checklist", json={"known_ids": ids}).status_code == 200
     assert conn.execute("SELECT COUNT(*) FROM knowledge_state WHERE item_type='grammar'").fetchone()[0] == 3
