@@ -1,4 +1,5 @@
 import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -14,9 +15,6 @@ def client(tmp_path, monkeypatch):
     app = create_app(llm=LLMClient(base_url="http://test",
                                    transport=httpx.MockTransport(handler)))
     with TestClient(app) as c:
-        # seed "そう" as known so the mocked LLM reply ("そうですか。") clears
-        # the coverage gate instead of falling back (fugashi tags そう as a
-        # content-word adverb; an empty known set would reject any reply).
         conn = app.state.conn
         conn.execute(
             "INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,5)",

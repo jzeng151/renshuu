@@ -1,24 +1,24 @@
-from app.engine.known_set import known_vocab_ids
-from app.engine.morphology import analyze, is_content
+from functools import lru_cache
+
+from app.engine.known_set import known_words
+from app.engine.morphology import analyze, content_lemmas, is_content
 
 INPUT_MIN = 0.98
 CONVERSATION_MIN = 0.95
 
 
+@lru_cache(maxsize=16384)
+def _vocab_lemmas(expression, reading):
+    lemmas = content_lemmas(expression)
+    if reading != expression:
+        lemmas.update(content_lemmas(reading))
+    return frozenset(lemmas)
+
+
 def known_lemma_set(conn):
-    ids = known_vocab_ids(conn)
-    if not ids:
-        return set()
-    marks = ",".join("?" * len(ids))
-    rows = conn.execute(
-        f"SELECT expression, reading FROM vocab_items WHERE CAST(id AS TEXT) IN ({marks})",
-        tuple(ids))
     lemmas = set()
-    for r in rows:
-        for src in (r["expression"], r["reading"]):
-            for t in analyze(src):
-                if is_content(t):
-                    lemmas.add(t["lemma"])
+    for expression, reading in known_words(conn):
+        lemmas.update(_vocab_lemmas(expression, reading))
     return lemmas
 
 

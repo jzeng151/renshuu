@@ -1,8 +1,11 @@
-from datetime import datetime, timedelta, timezone
-from app.db import connect, init_db
-from app.engine.fsrs_scheduler import review_item, due_items
+from datetime import UTC, datetime, timedelta
 
-NOW = datetime(2026, 7, 21, 12, 0, tzinfo=timezone.utc)
+import pytest
+
+from app.db import connect, init_db
+from app.engine.fsrs_scheduler import due_items, review_item
+
+NOW = datetime(2026, 7, 21, 12, 0, tzinfo=UTC)
 
 
 def make_conn(tmp_path):
@@ -33,21 +36,17 @@ def test_review_request_id_makes_retries_idempotent(tmp_path):
 def test_review_request_id_cannot_be_reused_for_another_answer(tmp_path):
     conn = make_conn(tmp_path)
     review_item(conn, "vocab", "1", "recognition", 3, now=NOW, request_id="answer-1")
-    try:
+    with pytest.raises(ValueError, match="request_id"):
         review_item(conn, "vocab", "1", "recognition", 4,
                     now=NOW, request_id="answer-1")
-        assert False, "expected ValueError"
-    except ValueError:
-        pass
 
 
-def test_due_items_returns_only_due(tmp_path):
+def test_card_becomes_due_at_its_scheduled_time(tmp_path):
     conn = make_conn(tmp_path)
-    review_item(conn, "vocab", "1", "recognition", rating=3, now=NOW - timedelta(days=90))
-    review_item(conn, "vocab", "2", "recognition", rating=3, now=NOW)
-    due = due_items(conn, limit=10, now=NOW + timedelta(minutes=30))
-    ids = [d["item_id"] for d in due]
-    assert "1" in ids
+    result = review_item(conn, "vocab", "1", "recognition", rating=3, now=NOW)
+    due = datetime.fromisoformat(result["due"])
+    assert not due_items(conn, now=due - timedelta(microseconds=1))
+    assert [card["item_id"] for card in due_items(conn, now=due)] == ["1"]
 
 
 def test_repeated_good_reviews_grow_stability(tmp_path):
@@ -78,15 +77,12 @@ def test_due_items_excludes_not_due_orders_and_limits(tmp_path):
     review_item(conn, "vocab", "b", "recognition", rating=3, now=NOW - timedelta(days=60))
     review_item(conn, "vocab", "c", "recognition", rating=3, now=NOW - timedelta(days=30))
     review_item(conn, "vocab", "d", "recognition", rating=3, now=NOW)
-    at = NOW + timedelta(minutes=1)
+    at = NOW
     assert [d["item_id"] for d in due_items(conn, limit=10, now=at)] == ["a", "b", "c"]
     assert [d["item_id"] for d in due_items(conn, limit=2, now=at)] == ["a", "b"]
 
 
 def test_due_items_rejects_naive_now(tmp_path):
     conn = make_conn(tmp_path)
-    try:
+    with pytest.raises(ValueError, match="timezone-aware"):
         due_items(conn, now=datetime(2026, 7, 21, 12, 0))
-        assert False, "expected ValueError"
-    except ValueError:
-        pass

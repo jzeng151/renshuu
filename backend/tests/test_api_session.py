@@ -109,17 +109,27 @@ def test_completed_scenario_still_targets_its_own_words_not_unrelated_learned_it
     tasks = learner.get('/api/conversation/tasks').json()
     task_id = next(t['id'] for t in tasks if t['title'] == '道を聞く')
     url = f'/api/session/plan?task_id={task_id}'
-    learned = set()
+    other_task = next(t['id'] for t in tasks if t['title'] == 'コンビニで買い物')
+    other = learner.get(f'/api/session/plan?task_id={other_task}').json()['lesson']['words'][0]
+    learner.post('/api/lessons/vocab/complete', json={
+        'task_id': other_task, 'target_ids': [other['id']]}).raise_for_status()
+    learned = []
     for _ in range(2):
         words = learner.get(url).json()['lesson']['words']
         ids = [w['id'] for w in words]
-        learned.update(ids)
+        learned.extend(ids)
         assert learner.post('/api/lessons/vocab/complete', json={
             'task_id': task_id, 'target_ids': ids}).is_success
+    conn = learner.app.state.conn
+    with conn:
+        conn.executemany("UPDATE knowledge_state SET due=? WHERE item_type='vocab'"
+                         " AND direction='production' AND item_id=?",
+                         [(f'2020-01-0{i}', str(word))
+                          for i, word in enumerate([other['id'], *reversed(learned)], 1)])
     plan = learner.get(url).json()
     assert not plan['lesson']['words']
     repeat = [t['id'] for t in plan['conversation']['targets']]
-    assert len(repeat) == 3 and set(repeat) <= learned
+    assert repeat == learned[::-1][:3]
     assert learner.post('/api/session/input', json={
         'task_id': task_id, 'target_ids': repeat}).json()['source'] == 'examples'
 
@@ -136,10 +146,21 @@ def test_partial_lesson_uses_studied_words_to_fill_practice(learner):
             'task_id': task_id, 'target_ids': ids}).raise_for_status()
     second = learner.get(url).json()
     assert len(second['lesson']['words']) == 2
+    assert [w['id'] for w in second['lesson']['previous']] == [w['id'] for w in first]
     targets = second['conversation']['targets']
     assert len({t['id'] for t in targets}) == 3
     assert targets[-1]['id'] == first[0]['id']
     assert [t['id'] for t in targets[:2]] == [w['id'] for w in second['lesson']['words']]
+
+
+def test_plan_due_count_includes_the_whole_backlog(client):
+    conn = client.app.state.conn
+    with conn:
+        conn.executemany(
+            "INSERT INTO knowledge_state(item_type,item_id,direction,card_json,due,state,stability)"
+            " VALUES ('vocab',?,'recognition','{}',?,'Learning',0)",
+            [(str(i), '2020-01-01') for i in range(501)] + [('later', '9999-01-01')])
+    assert client.get('/api/session/plan').json()['srs']['due_count'] == 501
 
 
 def test_priority_recall_precedes_older_cards_even_with_small_queue_limit(learner):

@@ -1,5 +1,6 @@
 import logging
 import random
+
 from app.engine.conversation import THINK_RE
 from app.engine.coverage import INPUT_MIN, check_coverage, known_lemma_set
 from app.engine.morphology import content_lemmas

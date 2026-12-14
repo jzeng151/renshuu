@@ -1,4 +1,5 @@
 import json
+
 from app.db import connect, init_db
 from app.engine.kanji_order import next_lessons
 
@@ -17,7 +18,6 @@ def seed(conn):
             "INSERT INTO kanji_items(kanji,jlpt_level,strokes,meanings,on_readings,kun_readings,components,topo_order)"
             " VALUES (?,?,?,?,?,?,?,?)",
             (kanji, lvl, strokes, "[]", "[]", "[]", json.dumps(comps, ensure_ascii=False), topo))
-    # known spoken words: 唱 unlocks two of them, 林 none
     for i, expr in enumerate(["合唱", "唱える", "山"]):
         conn.execute(
             "INSERT INTO vocab_items(expression,reading,meaning,jlpt_level) VALUES (?,?,?,3)",
@@ -33,19 +33,17 @@ def test_prioritizes_kanji_unlocking_known_words(tmp_path):
     conn = connect(tmp_path / "t.db"); init_db(conn)
     seed(conn)
     lessons = next_lessons(conn, n=2)
-    kinds = [(l["kind"], l["target"]) for l in lessons]
-    # 唱 wins on unlock count; its untaught components come first
+    kinds = [(lesson["kind"], lesson["target"]) for lesson in lessons]
     assert kinds[:3] == [("component", "口"), ("component", "日"), ("kanji", "唱")]
-    # second pick is 林 (unlock 0) via topo order vs 口/日 as kanji? 口 has lower topo -> next kanji is 口
     assert ("kanji", "口") in kinds
 
 
-def test_marks_components_taught(tmp_path):
+def test_repeated_previews_do_not_teach_prerequisites(tmp_path):
     conn = connect(tmp_path / "t.db"); init_db(conn)
     seed(conn)
-    next_lessons(conn, n=1, commit_taught=True)
-    taught = {r["component"] for r in conn.execute("SELECT component FROM components WHERE taught=1")}
-    assert taught == {"口", "日"}
+    first = next_lessons(conn, n=1)
+    assert [entry['target'] for entry in first] == ['口', '日', '唱']
+    assert next_lessons(conn, n=1) == first
 
 
 def test_no_component_lesson_for_kanji_taught_in_same_batch(tmp_path):
@@ -54,13 +52,12 @@ def test_no_component_lesson_for_kanji_taught_in_same_batch(tmp_path):
     conn.execute("DELETE FROM knowledge_state")
     conn.commit()
     lessons = next_lessons(conn, n=4)
-    kinds = [(l["kind"], l["target"]) for l in lessons]
+    kinds = [(lesson["kind"], lesson["target"]) for lesson in lessons]
     assert kinds == [("kanji", "口"), ("kanji", "日"), ("component", "木"),
                      ("kanji", "林"), ("kanji", "唱")]
 
 
 def test_pace_preview_projection():
     from app.engine.kanji_order import projected_daily_reviews
-    # steady state: pace kanji/day x 2 cards x 6 modeled review offsets
     assert projected_daily_reviews(7) == 84
     assert projected_daily_reviews(3) == 36

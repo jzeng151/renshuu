@@ -1,8 +1,8 @@
-"""Scenario and deck lessons share vocabulary IDs and the normal review queue."""
 import re
 from collections import Counter
 
 from fsrs import Card
+
 from app.engine.fsrs_scheduler import save_card
 from app.engine.lesson_content import LESSONS
 
@@ -11,32 +11,20 @@ SCENARIO_TERMS = {(w["expression"], w["reading"])
                   for lesson in LESSONS.values() for w in lesson["words"]}
 _COLORS = (("青", "あお", "blue"), ("赤", "あか", "red"), ("白", "しろ", "white"),
            ("黄色", "きいろ", "yellow"), ("茶色", "ちゃいろ", "brown"))
+_STUDY_GLOSSES = {
+    ('半', 'はん', 'half (e.g., にじはん | half-past two)'): 'half (as in half-past two)',
+    **{(noun, kana, gloss): f'{gloss} (noun)' for noun, kana, gloss in _COLORS},
+    **{(noun + 'い', kana + 'い', gloss): f'{gloss} (i-adjective)' for noun, kana, gloss in _COLORS},
+}
 
 
 def study_meaning(row):
-    # The example in this source gloss contains the answer (はん).
-    if (row['expression'], row['reading'], row['meaning']) == (
-            '半', 'はん', 'half (e.g., にじはん | half-past two)'):
-        return 'half (as in half-past two)'
-    # Distinguish “blue” the color from “blue” describing a thing. Keep the
-    # imported deck, placement choices and learner-edited glosses unchanged.
-    for noun, reading, gloss in _COLORS:
-        if row["meaning"] != gloss:
-            continue
-        form = (row["expression"], row["reading"])
-        if form == (noun, reading):
-            return f"{gloss} (noun)"
-        if form == (noun + "い", reading + "い"):
-            return f"{gloss} (i-adjective)"
-    return row["meaning"]
+    key = row['expression'], row['reading'], row['meaning']
+    return _STUDY_GLOSSES.get(key, row['meaning'])
 
 
 def seed_words(conn, lessons):
-    # Reuse imported IDs (including homographs with different readings) so a
-    # lesson never forks the learner's review history for an existing word.
     with conn:
-        # Keep lesson and recall meanings consistent. Match only original
-        # source glosses so custom notes and other readings are not replaced.
         conn.executemany(
             "UPDATE vocab_items SET meaning=? WHERE expression=? AND reading=? AND meaning=?",
             [("over there; that way (polite)", "あちら", "あちら", "this way (polite)"),
@@ -64,18 +52,45 @@ def _directions(conn, word_id):
 
 
 def plan_lesson(conn, lesson):
-    # A placement hit can already have a recognition card but no recall card.
-    new = [word for word in _words(conn, lesson) if len(_directions(conn, word["id"])) < 2]
-    return {**lesson, "words": new[:WORDS_PER_LESSON]}
+    words = {str(word["id"]): word for word in _words(conn, lesson)}
+    marks = ",".join("?" for _ in words)
+    completed = conn.execute(f"""
+        SELECT p.item_id FROM knowledge_state p
+        JOIN knowledge_state r ON r.item_type=p.item_type AND r.item_id=p.item_id
+        WHERE p.item_type='vocab' AND p.direction='production' AND r.direction='recognition'
+          AND p.item_id IN ({marks}) ORDER BY p.due, p.id
+    """, tuple(words))
+    studied = [words.pop(row[0]) for row in completed]
+    new = list(words.values())[:WORDS_PER_LESSON]
+    previous = [_target(word) for word in studied[:WORDS_PER_LESSON]]
+    plan = {**lesson, "words": new}
+    if new:
+        plan["previous"] = previous
+    targets = [_target(word) for word in new] + previous
+    return plan, targets[:WORDS_PER_LESSON]
+
+
+def _target(word):
+    return {key: word[key] for key in ("id", "expression", "reading")}
+
+
+def _cue_counts(conn):
+    meanings = conn.execute('SELECT meaning FROM vocab_items')
+    counts = Counter(meaning.strip().casefold() for meaning, in meanings)
+    expressions = tuple(word for word, _, _ in _STUDY_GLOSSES)
+    marks = ','.join('?' for _ in expressions)
+    for row in conn.execute(
+        f'SELECT expression, reading, meaning FROM vocab_items WHERE expression IN ({marks})', expressions
+    ):
+        cue = study_meaning(row)
+        if cue != row['meaning']:
+            counts[row['meaning'].strip().casefold()] -= 1
+            counts[cue.strip().casefold()] += 1
+    return counts
 
 
 def _deck_words(conn, level):
-    # Isolated audio needs one pronounceable reading, not a suffix, alternative
-    # list or usage note. Reserve authored words for their contextual lessons.
-    # Production reviews mix levels. Hold back identical English cues until
-    # there's context for distinguishing their answers, even across levels.
-    cue_counts = Counter(study_meaning(row).strip().casefold() for row in conn.execute(
-        "SELECT expression, reading, meaning FROM vocab_items"))
+    cue_counts = _cue_counts(conn)
     rows = conn.execute("""
         SELECT v.id, v.expression, v.reading, v.meaning, k.id AS recall_card
         FROM vocab_items v LEFT JOIN knowledge_state k
@@ -89,16 +104,15 @@ def _deck_words(conn, level):
     for row in rows:
         if (row["expression"], row["reading"]) in SCENARIO_TERMS:
             continue
-        # Some imported noun entries give the verb's audio (運動 vs うんどうする).
-        # Don't present that pair in isolation, or trim real verb endings like 刷る.
         if row['reading'].endswith('する') and re.fullmatch(r'[一-龯々]+', row['expression']):
             continue
         meaning = study_meaning(row)
-        if all(re.fullmatch(r'-\w+|\w+-', sense.strip()) for sense in re.split('[,;]', meaning)):
-            continue  # only affix senses, e.g. "super-, ultra-, hyper-"
+        if '-' in meaning and all(re.fullmatch(r'-\w+|\w+-', sense.strip()) for sense in re.split('[,;]', meaning)):
+            continue
         if row['expression'] in meaning or row['reading'] in meaning:
             continue
-        if meaning.strip() and cue_counts[meaning.strip().casefold()] == 1:
+        cue = meaning.strip().casefold()
+        if cue and cue_counts[cue] == 1:
             yield {**row, "meaning": meaning}
 
 
@@ -114,30 +128,7 @@ def plan_deck(conn, level):
     return {"words": words, "remaining": remaining}
 
 
-def practice_targets(conn, lesson, new_words):
-    # Fill an incomplete batch with upcoming recall cards from the same scene.
-    targets = [{k: w[k] for k in ("id", "expression", "reading")} for w in new_words]
-    remaining = WORDS_PER_LESSON - len(targets)
-    if not remaining:
-        return targets
-    selected = {w["id"] for w in new_words}
-    ids = [str(w["id"]) for w in _words(conn, lesson) if w["id"] not in selected]
-    if not ids:
-        return targets
-    marks = ",".join("?" for _ in ids)
-    targets.extend(dict(row) for row in conn.execute(
-        "SELECT v.id, v.expression, v.reading FROM knowledge_state k"
-        " JOIN vocab_items v ON v.id=CAST(k.item_id AS INTEGER)"
-        " WHERE k.item_type='vocab' AND k.direction='production'"
-        " AND EXISTS (SELECT 1 FROM knowledge_state r WHERE r.item_type='vocab'"
-        " AND r.item_id=k.item_id AND r.direction='recognition')"
-        f" AND k.item_id IN ({marks}) ORDER BY k.due,k.id LIMIT ?",
-        (*ids, remaining)))
-    return targets
-
-
 def lesson_words(conn, lesson, ids):
-    # Replays must resolve the original selection, not the next unseen batch.
     words = {word["id"]: word for word in _words(conn, lesson)}
     if (not 1 <= len(ids) <= WORDS_PER_LESSON or len(set(ids)) != len(ids)
             or any(i not in words for i in ids)):
@@ -146,12 +137,11 @@ def lesson_words(conn, lesson, ids):
 
 
 def complete_lesson(conn, lesson, ids):
-    lesson_words(conn, lesson, ids)  # Validate all targets before writing any cards.
+    lesson_words(conn, lesson, ids)
     _schedule_missing(conn, ids)
 
 
 def complete_deck(conn, level, ids):
-    # A retry may arrive after the queue has moved on to the next batch.
     eligible = {row["id"] for row in _deck_words(conn, level)}
     if (not 1 <= len(ids) <= WORDS_PER_LESSON or len(set(ids)) != len(ids)
             or not eligible.issuperset(ids)):

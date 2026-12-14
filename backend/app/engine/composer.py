@@ -1,14 +1,12 @@
 import random
-from datetime import datetime, timezone
-from app.engine.settings import get_setting
-from app.engine.settings import week_start_utc
+from datetime import UTC, datetime
+
+from app.engine.settings import get_setting, week_start_utc
 
 
 def pick_register(conn, now=None):
-    # Weekly register mix (spec section 7, default 60/25/15): choose the
-    # register with the largest deficit against its target share this ISO week.
     mix = get_setting(conn, "register_mix")
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     week_start = week_start_utc(conn, now).isoformat()
     rows = conn.execute(
         "SELECT t.register, COUNT(*) AS c FROM attempts a"
@@ -28,11 +26,7 @@ def pick_task(conn, register, rng=None):
 
 
 def select_targets(conn, n=5, now=None):
-    # Spec section 5: conversation targets are today's/recent SRS additions plus
-    # fumbled items. Due production rows (grader-fed errors) come first, then
-    # the most recent recognition additions. knowledge_state has no created_at;
-    # row id order is insertion order and is the recency signal available.
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     targets, seen = [], set()
     for r in conn.execute(
             "SELECT ks.item_id, v.expression FROM knowledge_state ks"

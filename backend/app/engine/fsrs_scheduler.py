@@ -1,6 +1,7 @@
 import json
-from datetime import datetime, timezone
-from fsrs import Scheduler, Card, Rating
+from datetime import UTC, datetime
+
+from fsrs import Card, Rating, Scheduler
 
 _scheduler = Scheduler()
 RATINGS = {1: Rating.Again, 2: Rating.Hard, 3: Rating.Good, 4: Rating.Easy}
@@ -39,7 +40,7 @@ def review_item(conn, item_type, item_id, direction, rating, now=None, request_i
                     item_type, item_id, direction, rating):
                 raise ValueError("request_id was already used for a different answer")
             return json.loads(row["result_json"])
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     card = _load_card(conn, item_type, item_id, direction)
     card, _log = _scheduler.review_card(card, RATINGS[rating], review_datetime=now)
     result = {"state": card.state.name,
@@ -55,12 +56,15 @@ def review_item(conn, item_type, item_id, direction, rating, now=None, request_i
     return result
 
 
+def due_count(conn):
+    return conn.execute("SELECT COUNT(*) FROM knowledge_state WHERE due <= ?",
+                        (datetime.now(UTC).isoformat(),)).fetchone()[0]
+
+
 def due_items(conn, limit=50, now=None, *, recall=()):
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
-    # Session recall comes before the regular backlog, but never pull a card
-    # forward from the future. Preserve the indexed order for ordinary reviews.
     priority = ""
     if recall:
         marks = ",".join("?" for _ in recall)
