@@ -1,6 +1,8 @@
 import json
+
 import httpx
 import pytest
+
 from app.speech.llm import LLMClient, LLMUnavailable
 
 
@@ -35,6 +37,29 @@ async def test_chat_json_mode_parses():
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize('status', [
+    {"done": False}, {"done": "false"}, {"done": True, "done_reason": "length"},
+    {"error": "model stopped"},
+])
+async def test_incomplete_reply_cannot_be_a_clean_grade(status):
+    def handler(request):
+        return httpx.Response(200, json={**status, "message": {
+            "content": '{"errors": [], "register_ok": true}'}})
+
+    with pytest.raises(LLMUnavailable):
+        await make_client(handler).chat_json([{"role": "user", "content": "grade"}])
+
+
+@pytest.mark.anyio
+async def test_invalid_response_encoding_is_unavailable():
+    def handler(request):
+        return httpx.Response(200, content=b'{"message":{"content":"\xff"}}')
+
+    with pytest.raises(LLMUnavailable):
+        await make_client(handler).chat_json([])
+
+
+@pytest.mark.anyio
 async def test_chat_json_sends_schema_as_format():
     schema = {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}
 
@@ -65,9 +90,10 @@ async def test_chat_json_invalid_payload_raises_unavailable():
 
 
 @pytest.mark.anyio
-async def test_malformed_envelope_raises_unavailable():
+@pytest.mark.parametrize('envelope', [{"unexpected": True}, {"message": {"content": None}}])
+async def test_malformed_envelope_raises_unavailable(envelope):
     def handler(request):
-        return httpx.Response(200, json={"unexpected": True})
+        return httpx.Response(200, json=envelope)
     client = make_client(handler)
     with pytest.raises(LLMUnavailable):
         await client.chat([{"role": "user", "content": "hi"}])

@@ -1,6 +1,9 @@
 import json
+
 from fsrs import Card
+
 from app.engine.fsrs_scheduler import save_card
+from app.speech.llm import LLMUnavailable
 
 GRADER_SYSTEM = """あなたは日本語の先生です。学習者の発話だけを添削します。
 次のJSONだけを出力してください:
@@ -16,8 +19,6 @@ GRADER_SYSTEM = """あなたは日本語の先生です。学習者の発話だ�
 VALID_TYPES = {"lexical", "grammar", "register"}
 MAX_ERRORS = 5
 
-# Passed to Ollama as a structured-output schema. Kept a pure literal so the
-# benchmark harness (backend/scripts/japanese_benchmark.py) can read it.
 GRADER_SCHEMA = {
     "type": "object",
     "required": ["errors", "register_ok"],
@@ -57,31 +58,40 @@ async def grade_attempt(conn, attempt_id, llm):
         {"role": "user", "content": f"{scene}\n\n学習者の発話:\n{learner_turns}"}],
         schema=GRADER_SCHEMA)
 
-    errors = []
-    raw_errors = raw.get("errors") if isinstance(raw, dict) else None
-    if isinstance(raw_errors, list):
-        for e in raw_errors[:MAX_ERRORS]:
-            if (isinstance(e, dict) and e.get("type") in VALID_TYPES
-                    and e.get("learner_form") and e.get("corrected_form")):
-                errors.append(e)
-    # lexical first, per the evidence on feedback effectiveness
-    errors.sort(key=lambda e: 0 if e["type"] == "lexical" else 1)
+    if not isinstance(raw, dict) or not isinstance(raw.get("register_ok"), bool):
+        raise LLMUnavailable("Invalid grade")
+    errors = raw.get("errors")
+    if not isinstance(errors, list) or len(errors) > MAX_ERRORS:
+        raise LLMUnavailable("Invalid corrections")
+    for error in errors:
+        if (not isinstance(error, dict) or not isinstance(error.get("type"), str)
+                or error["type"] not in VALID_TYPES):
+            raise LLMUnavailable("Invalid correction")
+        for key in ("learner_form", "corrected_form", "note"):
+            text = error.get(key)
+            if not isinstance(text, str) or not text.strip():
+                raise LLMUnavailable("Invalid correction")
+            # JSON escapes can decode to lone surrogates that SQLite cannot store.
+            try:
+                text.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise LLMUnavailable("Invalid correction text") from exc
+    errors.sort(key=lambda e: e["type"] != "lexical")
 
     stored = []
-    for e in errors:
-        cur = conn.execute(
-            "INSERT INTO error_records(attempt_id, error_type, learner_form,"
-            " corrected_form, note) VALUES (?,?,?,?,?)",
-            (attempt_id, e["type"], e["learner_form"], e["corrected_form"], e.get("note")))
-        stored.append({**e, "id": cur.lastrowid, "vocab_item_id": None})
-    conn.commit()
-    return {"errors": stored,
-            "register_ok": bool(raw.get("register_ok", True)) if isinstance(raw, dict) else True}
+    with conn:
+        for e in errors:
+            cur = conn.execute(
+                "INSERT INTO error_records(attempt_id, error_type, learner_form,"
+                " corrected_form, note) VALUES (?,?,?,?,?)",
+                (attempt_id, e["type"], e["learner_form"], e["corrected_form"], e["note"]))
+            stored.append({"id": cur.lastrowid, "vocab_item_id": None, "type": e["type"],
+                           "learner_form": e["learner_form"], "corrected_form": e["corrected_form"],
+                           "note": e["note"]})
+    return {"errors": stored, "register_ok": raw["register_ok"]}
 
 
 def accept_error(conn, error_id):
-    # Only a new acceptance schedules a card. Replays never reset a review or
-    # retroactively schedule corrections for previously accepted history.
     with conn:
         row = conn.execute(
             "UPDATE error_records SET accepted=1 WHERE id=? AND accepted=0 RETURNING id",
