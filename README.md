@@ -249,6 +249,8 @@ frontend; the Makefile provides convenience aliases on systems with Make install
 
 ## Data and licenses
 
+The N5 and N4 grammar groups follow Jonathan Waller’s [Tanos JLPT lists](https://www.tanos.co.uk/jlpt/) (CC BY). The explanations and intermediate practice are original.
+
 The vocabulary, kanji, decomposition, kanji-order, and stroke-order data in
 `data/sources/` come from third-party open datasets: open-anki-jlpt-decks,
 kanji-data (KANJIDIC2), krad-unicode (RADKFILE/KRADFILE), TopoKanji, KanjiVG,

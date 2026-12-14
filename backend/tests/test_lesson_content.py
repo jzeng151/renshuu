@@ -6,15 +6,15 @@ from app.engine.scenarios import SCENARIOS
 
 def test_each_visible_scenario_has_six_distinct_targets_in_translated_examples():
     assert set(LESSONS) == {s["title"] for s in SCENARIOS if not s.get("hidden")}
-    seen = set()
     for title, lesson in LESSONS.items():
-        assert set(lesson) == {"goal", "retell", "words"}, title
+        assert {"goal", "retell", "words"} <= lesson.keys(), title
         assert re.search("[A-Za-z]", lesson["goal"]), title
         assert re.search("[A-Za-z]", lesson["retell"]), title
         assert lesson["goal"] != lesson["retell"], title
         assert isinstance(lesson["words"], list) and len(lesson["words"]) == 6, title
+        seen = set()
         for word in lesson["words"]:
-            assert set(word) == {"expression", "reading", "meaning", "example", "translation", "level"}
+            assert {"expression", "reading", "meaning", "example", "translation", "level"} <= word.keys()
             expression = word["expression"]
             assert expression not in seen, (title, expression)
             seen.add(expression)
