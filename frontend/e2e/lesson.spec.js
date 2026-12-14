@@ -42,11 +42,52 @@ test('a store lesson carries the same words from study to listening, speaking an
   await page.getByRole('button', { name: '会話へ', exact: true }).click()
   expect((await start).postDataJSON()).toMatchObject(payload)
   await expect(page.getByPlaceholder('返事を書く')).toBeVisible()
+
   const due = await (await page.request.get('/api/reviews/due')).json()
   for (const id of payload.target_ids) {
     expect(due.filter(row => row.item_type === 'vocab' && row.item_id === `${id}`)
       .map(row => row.direction).sort()).toEqual(['production', 'recognition'])
   }
+})
+
+test('retry in standalone conversation starts the same scenario without a new task list', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Conversation', exact: true }).click()
+  const scenario = page.getByRole('button', { name: /道を聞く/ })
+  await expect(scenario).toBeVisible()
+  await page.route('**/api/conversation/tasks', route => route.abort())
+  await page.route('**/api/conversation/start', route => route.abort(), { times: 1 })
+  const start = page.waitForRequest('**/api/conversation/start')
+  await scenario.click()
+  const selected = (await start).postDataJSON()
+  const retry = page.waitForRequest(/\/api\/conversation\/(tasks|start)$/)
+  await page.getByRole('button', { name: '再試行' }).click()
+  expect((await retry).postDataJSON()).toEqual(selected)
+  await expect(page.getByPlaceholder('返事を書く')).toBeVisible()
+})
+
+test('retry starts the selected conversation even when the task list goes offline', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Session', exact: true }).click()
+  const task = (await (await page.request.get('/api/conversation/tasks')).json()).find(t => t.title === '道を聞く')
+  await page.getByLabel('Practice scenario').selectOption({ label: task.title })
+  await page.getByRole('button', { name: '練習を始める' }).click()
+  const lesson = page.getByRole('region', { name: 'Vocabulary lesson' })
+  await lesson.getByRole('button', { name: 'Next word' }).click()
+  await lesson.getByRole('button', { name: 'Next word' }).click()
+  const saved = page.waitForRequest('**/api/lessons/vocab/complete')
+  await lesson.getByRole('button', { name: 'Add to reviews' }).click()
+  const { target_ids } = (await saved).postDataJSON()
+  expect(target_ids).toHaveLength(3)
+  await page.route('**/api/conversation/tasks', route => route.abort())
+  await page.route('**/api/conversation/start', route => route.abort(), { times: 1 })
+  await page.getByRole('button', { name: /会話/ }).click()
+  const retryButton = page.getByRole('button', { name: '再試行' })
+  await expect(retryButton).toBeVisible()
+  const retry = page.waitForRequest('**/api/conversation/start')
+  await retryButton.click()
+  expect((await retry).postDataJSON()).toMatchObject({ task_id: task.id, target_ids })
+  await expect(page.getByPlaceholder('返事を書く')).toBeVisible()
 })
 
 test('scenario selection can retry without losing Automatic practice', async ({ page }) => {
@@ -60,12 +101,10 @@ test('scenario selection can retry without losing Automatic practice', async ({ 
 })
 
 test('skipping a new batch uses only previous words for offline practice', async ({ page }) => {
-  /** @type {{id: number, title: string}[]} */
   const tasks = await (await page.request.get('/api/conversation/tasks')).json()
   const task = tasks.find((t) => t.title === '好きな食べ物')
   if (!task) throw new Error('Missing food scenario')
   const url = `/api/session/plan?task_id=${task.id}`
-  /** @type {{id: number}[]} */
   const first = (await (await page.request.get(url)).json()).lesson.words
   const ids = first.map((w) => w.id)
   const selected = { task_id: task.id, target_ids: ids }

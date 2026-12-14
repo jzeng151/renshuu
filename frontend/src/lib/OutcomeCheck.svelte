@@ -1,23 +1,18 @@
-<script>
-  import { saveOutcome } from './api.js'
+<script lang="ts">
+  import type { Outcome } from './api'
+  import { saveOutcome } from './api'
 
-  /** @typedef {Parameters<typeof saveOutcome>[1]} Outcome */
-  /** @type {{attemptId: number, phase: string}} */
-  let { attemptId, phase = $bindable() } = $props()
-  /** @type {{value: Outcome, label: string}[]} */
-  const choices = [
+  let { attemptId, phase = $bindable() }: { attemptId: number, phase: string } = $props()
+  const choices: { value: Outcome, label: string }[] = [
     { value: 'independent', label: 'Without help' },
     { value: 'with_help', label: 'With help' },
     { value: 'not_yet', label: 'Not yet' },
   ]
-  /** @type {Outcome | null} */
-  let saved = $state(null)
-  /** @type {Outcome | null} */
-  let failed = $state(null)
+  let saved = $state<Outcome | null>(null)
+  let failed = $state<Outcome | null>(null)
   let pending = $state(false)
 
-  /** @param {Outcome} choice */
-  async function save(choice) {
+  async function save(choice: Outcome) {
     if (phase === 'saving') return
     phase = 'saving'
     pending = true

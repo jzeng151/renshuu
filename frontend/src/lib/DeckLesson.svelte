@@ -1,13 +1,12 @@
-<script>
+<script lang="ts">
+  import type { ReadingAids, Word } from './api'
   import { getContext } from 'svelte'
-  import { completeDeck, getDeckLesson, stopAudio } from './api.js'
+  import { completeDeck, getDeckLesson, stopAudio } from './api'
   import VocabLesson from './VocabLesson.svelte'
 
-  /** @type {{level: number, onexit: (ids?: number[]) => void}} */
-  let { level = $bindable(5), onexit } = $props()
-  const settings = getContext('readingAids')
-  /** @type {{words: {id: number, expression: string, reading: string, meaning: string}[], remaining: number} | null} */
-  let batch = $state(null)
+  let { level = $bindable(5), onexit }: { level: number, onexit: (ids?: number[]) => void } = $props()
+  const settings = getContext<ReadingAids>('readingAids')
+  let batch = $state<{ words: Word[], remaining: number } | null>(null)
   let loading = $state(false), index = $state(0)
   let saving = $state(false), saved = $state(false), failed = $state(false)
   function selectedIds() {

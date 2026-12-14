@@ -1,13 +1,16 @@
-<script>
+<script lang="ts">
+  import type { ReadingAids } from './api'
   import { getContext } from 'svelte'
-  import { getFurigana } from './api.js'
+  import { getFurigana } from './api'
 
-  let { text = '', assist = true, center = false, vocabIds = [] } = $props()
-  const readingAids = getContext('readingAids')
-  let annotation = $state(null)
+  type Props = { text?: string, assist?: boolean, center?: boolean, vocabIds?: (string | number)[] }
+  let { text = '', assist = true, center = false, vocabIds = [] }: Props = $props()
+  const readingAids = getContext<ReadingAids>('readingAids')
+  type Annotation = { tokens: { surface: string, ruby: string | null }[], romaji: string }
+  let annotation = $state<Annotation | null>(null)
   let request = 0
 
-  async function load(value, furiganaMode, romajiMode) {
+  async function load(value: string, furiganaMode: string, romajiMode: string) {
     const current = ++request
     annotation = null
     if (!assist || !value || (furiganaMode === 'off' && romajiMode === 'off')) {

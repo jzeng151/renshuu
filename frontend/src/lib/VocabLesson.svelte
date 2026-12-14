@@ -1,15 +1,19 @@
-<script>
+<script lang="ts">
+  import type { ReadingAids, Word } from './api'
   import { getContext, onDestroy } from 'svelte'
   import JapaneseText from './JapaneseText.svelte'
   import Gloss from './Gloss.svelte'
-  import { playAudio, stopAudio } from './api.js'
+  import { playAudio, stopAudio } from './api'
 
-  let { words, index = $bindable(0), saved, busy, failed, onsave, onreview } = $props()
-  const settings = getContext('readingAids')
+  type Props = {
+    words: Word[], index: number, saved: boolean, busy: boolean, failed: boolean,
+    onsave: () => void, onreview: () => void
+  }
+  let { words, index = $bindable(0), saved, busy, failed, onsave, onreview }: Props = $props()
+  const settings = getContext<ReadingAids>('readingAids')
   const word = $derived(words[index])
 
-  /** @param {number} delta */
-  function step(delta) {
+  function step(delta: number) {
     stopAudio(settings)
     index += delta
   }
@@ -30,7 +34,7 @@
         <div class="example">
           <p class="japanese-line"><JapaneseText text={word.example} vocabIds={[word.id]} /></p>
           <p>{word.translation}</p>
-          <button disabled={settings.audioPlaying} onclick={() => playAudio(settings, word.example)}>Listen to example</button>
+          <button disabled={settings.audioPlaying} onclick={() => word.example && playAudio(settings, word.example)}>Listen to example</button>
         </div>
       {:else}
         <button disabled={settings.audioPlaying} onclick={() => playAudio(settings, word.reading)}>Listen to word</button>

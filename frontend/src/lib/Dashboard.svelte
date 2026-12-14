@@ -1,9 +1,10 @@
-<script>
+<script lang="ts">
+  import type { DashboardData, Sample, Metrics, OutcomeCounts } from './api'
   import { getContext } from 'svelte'
-  import { getDashboard, getOutcomes } from './api.js'
+  import { getDashboard, getOutcomes } from './api'
   import JapaneseText from './JapaneseText.svelte'
 
-  const navigate = getContext('navigate')
+  const navigate = getContext<(view: string) => void>('navigate')
   const metrics = [
     { key: 'morae_per_min', label: 'Morae per minute', short: 'Speech rate', digits: 0,
       higherIsBetter: true },
@@ -11,26 +12,26 @@
       short: 'Pauses', digits: 1, higherIsBetter: false },
     { key: 'self_repairs', label: 'Self-repairs', short: 'Self-repairs', digits: 0,
       higherIsBetter: false },
-  ]
+  ] as const
   const strands = [
     { key: 'srs', label: 'Review' },
     { key: 'input', label: 'Input' },
     { key: 'conversation', label: 'Conversation' },
     { key: 'fluency', label: 'Fluency' },
-  ]
+  ] as const
 
-  let d = $state(null), loadFailed = $state(false)
-  /** @type {{task_id: number, title: string, independent: number, with_help: number, not_yet: number}[] | null} */
-  let outcomes = $state(null)
+  let d = $state<DashboardData | null>(null), loadFailed = $state(false)
+  let outcomes = $state<OutcomeCounts[] | null>(null)
   let outcomesFailed = $state(false)
-  let activeMetric = $state('morae_per_min')
+  let activeMetric = $state<keyof Metrics>('morae_per_min')
   const latest = $derived(d?.fluency?.at(-1) ?? null)
-  const selectedMetric = $derived(metrics.find((metric) => metric.key === activeMetric))
-  const chart = $derived(d?.fluency?.length >= 2
+  const selectedMetric = $derived(metrics.find((metric) => metric.key === activeMetric) ?? metrics[0])
+  const chart = $derived(d && d.fluency.length >= 2
     ? chartData(d.fluency, activeMetric)
     : null)
-  const weekTotal = $derived(d
-    ? Object.values(d.week_minutes).reduce((sum, minutes) => sum + minutes, 0)
+  const week = $derived(d?.week_minutes)
+  const weekTotal = $derived(week
+    ? Object.values(week).reduce((sum, minutes) => sum + minutes, 0)
     : 0)
 
   async function load() {
@@ -44,7 +45,7 @@
     catch { outcomesFailed = true }
   }
 
-  function chartData(series, key) {
+  function chartData(series: Sample[], key: keyof Metrics) {
     const width = 720, height = 224
     const left = 42, right = 14, top = 14, bottom = 34
     const values = series.map((point) => Number(point[key]))
@@ -55,10 +56,10 @@
     const valueSpan = max - min || 1
     const timeMin = Math.min(...times), timeMax = Math.max(...times)
     const timeSpan = timeMax - timeMin
-    const x = (time, index) => left + (timeSpan
+    const x = (time: number, index: number) => left + (timeSpan
       ? ((time - timeMin) / timeSpan) * (width - left - right)
       : (index / Math.max(series.length - 1, 1)) * (width - left - right))
-    const y = (value) => top + (1 - ((value - min) / valueSpan)) * (height - top - bottom)
+    const y = (value: number) => top + (1 - ((value - min) / valueSpan)) * (height - top - bottom)
     return {
       width, height, left, right, top, bottom, min, max,
       points: series.map((point, index) => ({
@@ -67,28 +68,27 @@
     }
   }
 
-  function formatNumber(value, digits = 0) {
+  function formatNumber(value: number, digits = 0) {
     return Number(value).toLocaleString(undefined, {
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
     })
   }
 
-  function formatDate(date, includeYear = false) {
+  function formatDate(date: string, includeYear = false) {
     return new Date(`${date}T00:00:00`).toLocaleDateString(undefined, {
       month: 'short', day: 'numeric', year: includeYear ? 'numeric' : undefined,
     })
   }
 
-  function trend(metric) {
-    if (!d || d.fluency.length < 2) return null
+  function trend(metric: typeof metrics[number]) {
+    if (!d || !latest || d.fluency.length < 2) return null
     const first = d.fluency[0][metric.key]
-    const last = d.fluency.at(-1)[metric.key]
+    const last = latest[metric.key]
     const difference = last - first
     const better = difference === 0 ? null
       : metric.higherIsBetter ? difference > 0 : difference < 0
     return {
-      difference,
       better,
       text: difference === 0
         ? `No change since ${formatDate(d.fluency[0].date)}`
@@ -96,8 +96,8 @@
     }
   }
 
-  const percent = (value, total) => total ? Math.max(0, (value / total) * 100) : 0
-  const progress = (value, total) => Math.min(100, percent(value, total))
+  const percent = (value: number, total: number) => total ? Math.max(0, (value / total) * 100) : 0
+  const progress = (value: number, total: number) => Math.min(100, percent(value, total))
   load()
   loadOutcomes()
 </script>
@@ -147,7 +147,7 @@
         </dl>
       {/if}
 
-      {#if d.fluency.length >= 2}
+      {#if chart && latest}
         <div class="metric-tabs" role="group" aria-label="Chart metric">
           {#each metrics as metric}
             <button aria-pressed={activeMetric === metric.key}
@@ -160,7 +160,7 @@
             <title id="fluency-chart-title">{selectedMetric.label} over the last four weeks</title>
             <desc id="fluency-chart-desc">
               {d.fluency.length} measurements from {formatDate(d.fluency[0].date, true)} to
-              {formatDate(d.fluency.at(-1).date, true)}.
+              {formatDate(latest.date, true)}.
             </desc>
             {#each [0, 0.5, 1] as position}
               {@const y = chart.top + position * (chart.height - chart.top - chart.bottom)}
@@ -176,7 +176,7 @@
               </circle>
             {/each}
             <text class="chart-date" x={chart.left} y={chart.height - 8}>{formatDate(d.fluency[0].date)}</text>
-            <text class="chart-date end" x={chart.width - chart.right} y={chart.height - 8}>{formatDate(d.fluency.at(-1).date)}</text>
+            <text class="chart-date end" x={chart.width - chart.right} y={chart.height - 8}>{formatDate(latest.date)}</text>
           </svg>
         </div>
       {:else if d.fluency.length === 1}
@@ -218,9 +218,9 @@
           </div>
           <strong>{Math.round(weekTotal)} min</strong>
         </div>
-        {#if weekTotal}
+        {#if week && weekTotal}
           <div class="strand-bar" role="img"
-               aria-label={strands.map((strand) => `${strand.label} ${Math.round(d.week_minutes[strand.key])} minutes`).join(', ')}>
+               aria-label={strands.map((strand) => `${strand.label} ${Math.round(week[strand.key])} minutes`).join(', ')}>
             {#each strands as strand}
               <span class={`strand-${strand.key}`}
                     style:width={`${percent(d.week_minutes[strand.key], weekTotal)}%`}></span>

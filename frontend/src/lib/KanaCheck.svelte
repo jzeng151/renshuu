@@ -1,8 +1,7 @@
-<script>
+<script lang="ts">
   import JapaneseText from './JapaneseText.svelte'
-  import { getSetting, putSetting } from './api.js'
-  // Gojuon rows with romaji; katakana derived by the +0x60 codepoint shift.
-  const ROWS = [
+  import { getSetting, putSetting } from './api'
+  const ROWS: [string, [string, string][]][] = [
     ['あ', [['あ','a'],['い','i'],['う','u'],['え','e'],['お','o']]],
     ['か', [['か','ka'],['き','ki'],['く','ku'],['け','ke'],['こ','ko']]],
     ['さ', [['さ','sa'],['し','shi'],['す','su'],['せ','se'],['そ','so']]],
@@ -19,14 +18,14 @@
     ['ば', [['ば','ba'],['び','bi'],['ぶ','bu'],['べ','be'],['ぼ','bo']]],
     ['ぱ', [['ぱ','pa'],['ぴ','pi'],['ぷ','pu'],['ぺ','pe'],['ぽ','po']]],
   ]
-  const kata = (h) => String.fromCharCode(h.charCodeAt(0) + 0x60)
-  let weak = $state([]), loaded = $state(false), saveFailed = $state(false)
-  let drilling = $state(false), deck = $state([]), i = $state(0), show = $state(false)
+  const kata = (h: string) => String.fromCharCode(h.charCodeAt(0) + 0x60)
+  let weak = $state<string[]>([]), loaded = $state(false), saveFailed = $state(false)
+  let drilling = $state(false), deck = $state<string[][]>([]), i = $state(0), show = $state(false)
   async function load() {
     try { weak = (await getSetting('kana_weak_rows')).value; loaded = true }
     catch (e) { loaded = true }
   }
-  function toggle(row) {
+  function toggle(row: string) {
     weak = weak.includes(row) ? weak.filter((r) => r !== row) : [...weak, row]
   }
   async function save() {
