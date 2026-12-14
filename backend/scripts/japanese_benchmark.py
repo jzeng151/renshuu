@@ -1,4 +1,20 @@
-"""Run a small, locally authored Japanese tutor evaluation against Ollama.
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import json
+import re
+import statistics
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import NotRequired, TypedDict
+
+DESCRIPTION = """Run a small, locally authored Japanese tutor evaluation against Ollama.
 
 This measures raw model replies using the application's current prompt constants.
 It does not exercise speech, the vocabulary gate, simplification, or fallback lines.
@@ -15,21 +31,6 @@ Transport/model failures remain recorded rather than being silently retried.
 Use a new output path to repeat failed cases or compare configurations.
 """
 
-from __future__ import annotations
-
-import argparse
-import ast
-from datetime import datetime, timezone
-import hashlib
-import json
-from pathlib import Path
-import re
-import statistics
-import time
-import unicodedata
-import urllib.error
-import urllib.request
-
 
 BACKEND = Path(__file__).resolve().parents[1]
 DEFAULT_DATASET = BACKEND / "tests" / "fixtures" / "japanese_tutor_eval.json"
@@ -42,11 +43,10 @@ METRIC_FIELDS = (
 
 
 def utc_now():
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def constant_from_source(path, name):
-    """Read the actual app constant without importing unrelated native libraries."""
     for node in ast.parse(path.read_text(encoding="utf-8-sig")).body:
         if isinstance(node, ast.Assign) and any(
             isinstance(target, ast.Name) and target.id == name
@@ -93,7 +93,6 @@ def validate_correction(value):
 
 
 def error_matches(expected, prediction):
-    """All three criteria must match; mentioning the error alone is insufficient."""
     return (
         prediction["type"] == expected["type"]
         and normalized(expected["learner_form"]) in normalized(prediction["learner_form"])
@@ -103,7 +102,6 @@ def error_matches(expected, prediction):
 
 
 def match_errors(expected, predictions):
-    """Maximum one-to-one matching prevents duplicate credit for one prediction."""
     owners = {}
 
     def assign(expected_index, visited):
@@ -181,7 +179,6 @@ def build_messages(section, case, prompts):
                 f"場面: {case['scene']} / 期待される話し方: {case['register']}"
                 f"\n\n学習者の発話:\n{case['utterance']}")},
         ]
-    # Scene belongs in the persona, as with the application's scenario personas.
     system = prompts["conversation_system"].format(
         persona=f"{case['persona']}\n場面: {case['scene']}",
         targets="(なし)", register_label=prompts["register_labels"][case["register"]],
@@ -191,7 +188,6 @@ def build_messages(section, case, prompts):
 
 
 def post_json(base_url, path, payload, timeout):
-    """Preserve malformed JSON, HTTP bodies, and timing even on failed requests."""
     started = time.perf_counter()
     result = {"started_at": utc_now(), "request": payload,
               "http_status": None, "raw_body": None, "response": None, "error": None}
@@ -335,8 +331,24 @@ def load_dataset(path):
     return dataset, hashlib.sha256(raw).hexdigest()
 
 
+class BenchmarkReport(TypedDict):
+    created_at: str
+    config: dict[str, object]
+    dataset_path: str
+    dataset_provenance: object
+    warmups: list[dict[str, object]]
+    results: list[dict[str, object]]
+    updated_at: NotRequired[str]
+    summary: NotRequired[dict[str, object]]
+
+
+def report_status(summary):
+    print(json.dumps(summary, ensure_ascii=True, indent=2))
+    return 2 if summary['request_failures'] else 0
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True)
     parser.add_argument("--base-url", default="http://127.0.0.1:11439")
     parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
@@ -359,6 +371,7 @@ def main(argv=None):
         "correction_num_predict": args.correction_tokens, "conversation_num_predict": 256,
         "correction_format": prompts["grader_schema"], "keep_alive": "10m",
     }
+    document: BenchmarkReport
     if args.output.exists():
         document = json.loads(args.output.read_text(encoding="utf-8"))
         if document.get("config") != config:
@@ -372,8 +385,7 @@ def main(argv=None):
     completed = {(result["section"], result["case_id"]) for result in document["results"]}
     pending = [(section, case) for section, case in selected if (section, case["id"]) not in completed]
     if not pending:
-        print(json.dumps(document.get("summary", summarize(document["results"])), ensure_ascii=True, indent=2))
-        return 0
+        return report_status(summarize(document["results"]))
     warmup_payload = {"model": args.model, "messages": [{"role": "user", "content": "こんにちは"}],
                       "stream": False, "think": False, "keep_alive": config["keep_alive"],
                       "options": {**config["options"], "num_predict": 1}}
@@ -403,8 +415,7 @@ def main(argv=None):
         status = request_result["error"] or ("PASS" if score.get("strict_pass") else "REVIEW")
         print(f"[{len(document['results']):02d}/{len(selected):02d}] {section}/{case['id']}: "
               f"{status} ({request_result['wall_seconds']:.2f}s)", flush=True)
-    print(json.dumps(document["summary"], ensure_ascii=True, indent=2))
-    return 2 if document["summary"]["request_failures"] else 0
+    return report_status(document["summary"])
 
 
 if __name__ == "__main__":
