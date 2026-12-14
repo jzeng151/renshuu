@@ -47,11 +47,12 @@
   let timers = $state([120, 90, 60]), round = $state(0), tRemain = $state(0), tTicker: ReturnType<typeof setInterval> | undefined
   let recording = $state(false), transcribing = $state(false), starting = $state(false)
   let rec: MediaRecorder | null = null, retellId: number | null = null
-  const segments: Segment[] = []
+  const measuredRounds = new Map<number, Segment>()
   let asrController: AbortController | null = null
   let recordingRun = 0, destroyed = false
   let fluencyResult = $state<Metrics | null>(null), fluencyFailed = $state(false)
-  let logged = $state(false), logFailed = $state(false)
+  let missedRound = $state<number | null>(null)
+  let logging = $state(false), logged = $state(false), logFailed = $state(false)
 
   async function start() {
     if (loadingPlan) return
@@ -87,7 +88,7 @@
     clearInterval(ticker)
   }
   function enter(b: number) {
-    if (!plan || saving || conversationPhase === 'saving') return
+    if (!plan || logging || logged || saving || conversationPhase === 'saving') return
     if (b !== block) {
       conversationPhase = 'chat'
       cancelRecording()
@@ -95,8 +96,11 @@
     }
     finishBlock()
     block = b
-    blockStart = Date.now()
     remaining = Math.round(plan.block_minutes * 60)
+    resumeBlock()
+  }
+  function resumeBlock() {
+    blockStart = Date.now()
     ticker = setInterval(() => { if (remaining > 0) remaining -= 1 }, 1000)
   }
   async function loadPassage() {
@@ -121,8 +125,11 @@
       else { clearInterval(tTicker); stopRec() }
     }, 1000)
   }
-  async function recStart() {
-    if (recording || transcribing || starting) return
+  async function recStart(index: number) {
+    if (logging || logged || recording || transcribing || starting) return
+    round = index
+    missedRound = null
+    fluencyResult = null
     fluencyFailed = false
     starting = true
     const run = ++recordingRun
@@ -166,21 +173,20 @@
     asrController = controller
     try {
       const result = await transcribe(audio, controller.signal)
-      if (run === recordingRun && result.words?.length) segments.push(result.words)
+      if (run !== recordingRun) return
+      if (result.words?.length) measuredRounds.set(round, result.words)
+      else missedRound = round
     } catch {
-      if (run === recordingRun) {
-        fluencyFailed = true
-        transcribing = false
-      }
-      return
+      if (run !== recordingRun) return
+      missedRound = round
     } finally {
       if (asrController === controller) asrController = null
     }
     if (destroyed || run !== recordingRun) return
     if (round + 1 < timers.length) round += 1
-    else if (segments.length && retellId !== null) {
+    else if (measuredRounds.size && retellId !== null) {
       try {
-        const result = await postMetrics(retellId, segments)
+        const result = await postMetrics(retellId, [...measuredRounds.values()])
         if (run === recordingRun) fluencyResult = result
       } catch { if (run === recordingRun) fluencyFailed = true }
     }
@@ -202,11 +208,19 @@
     clearInterval(tTicker)
   }
   async function finish() {
+    if (logging || logged || block !== 3) return
+    logging = true
+    logFailed = false
     cancelRecording()
     finishBlock()
     const rounded = Object.fromEntries(KEYS.map((k) => [k, Math.round(mins[k] * 10) / 10]))
-    try { await logSession(rounded); logged = true; logFailed = false }
-    catch (e) { logFailed = true }
+    try {
+      await logSession(rounded)
+      logged = true
+    } catch {
+      logFailed = true
+      if (!destroyed) resumeBlock()
+    } finally { logging = false }
   }
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
   const strandNames = ['復習', '入力', '会話', '流暢さ']
@@ -265,7 +279,7 @@
         <ol>
           {#each strandNames as name, i}
             <li class:current={block === i} class:complete={block > i}>
-              <button disabled={saving || conversationPhase === 'saving'} onclick={() => enter(i)} aria-current={block === i ? 'step' : undefined}>
+              <button disabled={logging || saving || conversationPhase === 'saving'} onclick={() => enter(i)} aria-current={block === i ? 'step' : undefined}>
                 <span>{i + 1}</span><JapaneseText text={name} center />{#if block > i}<b aria-label="complete">✓</b>{/if}
               </button>
             </li>
@@ -287,7 +301,7 @@
 
       <section class="session-content">
         <h2><JapaneseText text={sectionTitles[block]} /></h2>
-        {#if logFailed}<p class="error"><JapaneseText text="記録できませんでした。" /> <button onclick={finish}><JapaneseText text="再試行" center /></button></p>{/if}
+        {#if block === 3 && logFailed}<p class="error" role="alert"><JapaneseText text="記録できませんでした。" /> <button onclick={finish}><JapaneseText text="再試行" center /></button></p>{/if}
 
         {#if plan.lesson && block !== 3}
           <p class="goal">{plan.lesson.goal}</p>
@@ -366,8 +380,15 @@
                 <span><JapaneseText text="言い直し" /> <b>{fluencyResult.self_repairs}</b></span>
               </div>
             {:else}
-              <button class="primary" onclick={recStart} disabled={transcribing || starting}><JapaneseText text={`ラウンド ${round + 1} を始める`} center /></button>
+              <button class="primary" onclick={() => recStart(round)} disabled={logging}><JapaneseText text={`ラウンド ${round + 1} を始める`} center /></button>
               {#if fluencyFailed}<p class="error"><JapaneseText text="録音または送信に失敗しました。もう一度試せます。" /></p>{/if}
+            {/if}
+            {#if missedRound !== null && !transcribing}
+              {@const missed = missedRound}
+              <p class="error" role="status">Round {missed + 1}: no transcript. Only measured speech counts.</p>
+              {#if missed < round || fluencyResult}
+                <button disabled={logging} onclick={() => recStart(missed)}>Retry round {missed + 1}</button>
+              {/if}
             {/if}
           </div>
         {/if}
@@ -394,7 +415,7 @@
         {:else if block === 1}
           <button class="primary" onclick={() => enter(2)}><JapaneseText text="会話へ" center /></button>
         {:else}
-          <button class="primary" onclick={finish}><JapaneseText text="練習を終える" center /></button>
+          <button class="primary" disabled={logging} onclick={finish}><JapaneseText text="練習を終える" center /></button>
         {/if}
         <span><JapaneseText text="板書は消しません" /></span>
       </footer>

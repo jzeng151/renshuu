@@ -179,23 +179,147 @@ async function fakeMicrophone(page) {
   })
 }
 
-test('finishing a retell releases the microphone without sending the unfinished recording', async ({ page }) => {
+async function openRetell(page) {
   await fakeMicrophone(page)
+  await page.goto('/')
+  await selectTab(page, 'Session')
+  await page.getByRole('button', { name: '練習を始める' }).click()
+  await page.getByRole('button', { name: /流暢さ/ }).click()
+}
+
+test('finishing a retell releases the microphone without sending the unfinished recording', async ({ page }) => {
+  let releaseLog
+  const gate = new Promise(resolve => { releaseLog = resolve })
+  await page.route('**/api/session/log', async route => {
+    await gate
+    await route.continue()
+  })
   const uploads = []
   await page.route('**/api/asr', route => {
     uploads.push(route.request())
     return route.abort()
   })
-  await page.goto('/')
-  await selectTab(page, 'Session')
-  await page.getByRole('button', { name: '練習を始める' }).click()
-  await page.getByRole('button', { name: /流暢さ/ }).click()
+  await openRetell(page)
   await page.getByRole('button', { name: /ラウンド 1/ }).click()
   await expect(page.getByRole('button', { name: 'ここで止める' })).toBeVisible()
-  await page.getByRole('button', { name: '練習を終える' }).click()
+  const finish = page.getByRole('button', { name: '練習を終える' })
+  const logging = page.waitForRequest('**/api/session/log')
+  await finish.click()
+  await logging
+  try {
+    await expect(page.getByRole('button', { name: /ラウンド 1/ })).toBeDisabled()
+    await expect(finish).toBeDisabled()
+    await expect(page.getByRole('button', { name: /流暢さ/ })).toBeDisabled()
+    expect(await page.evaluate(() => window.__microphone)).toEqual({ opened: 1, stopped: 1 })
+  } finally {
+    releaseLog()
+  }
   await expect(page.getByText('Session logged')).toBeVisible()
   expect(await page.evaluate(() => window.__microphone)).toEqual({ opened: 1, stopped: 1 })
   expect(uploads).toHaveLength(0)
+})
+
+test('a failed session save resumes the clock and lets the learner record again', async ({ page }) => {
+  await page.clock.install()
+  await page.route('**/api/session/log', route => route.fulfill({ status: 503 }), { times: 1 })
+  await openRetell(page)
+  const finish = page.getByRole('button', { name: '練習を終える' })
+  await finish.click()
+  await expect(page.getByRole('button', { name: '再試行' })).toBeVisible()
+  const clock = page.locator('.session-clock')
+  const before = (await clock.innerText()).split(' ')[0]
+  await page.clock.runFor(2000)
+  await expect(clock).not.toContainText(before)
+  await page.getByRole('button', { name: /ラウンド 1/ }).click()
+  await expect(page.getByRole('button', { name: 'ここで止める' })).toBeVisible()
+  await finish.click()
+  await expect(page.getByText('Session logged')).toBeVisible()
+  expect(await page.evaluate(() => window.__microphone)).toEqual({ opened: 1, stopped: 1 })
+})
+
+test('retell can continue through shorter rounds without speech recognition', async ({ page }) => {
+  const metrics = []
+  await page.route('**/api/asr', route => route.fulfill({ status: 503 }))
+  page.on('request', request => {
+    if (request.url().endsWith('/metrics')) metrics.push(request)
+  })
+  await openRetell(page)
+  for (const round of [1, 2, 3]) {
+    await expect(page.locator('.round-label')).toHaveText(`ROUND ${round} / 3`)
+    await page.getByRole('button', { name: `ラウンド ${round} を始める` }).click()
+    await page.getByRole('button', { name: 'ここで止める' }).click()
+    await expect(page.locator('.fluency-stage .error')).toBeVisible()
+  }
+  await page.getByRole('button', { name: '練習を終える' }).click()
+  await expect(page.getByText('Session logged')).toBeVisible()
+  expect(metrics).toHaveLength(0)
+  expect(await page.evaluate(() => window.__microphone)).toEqual({ opened: 3, stopped: 3 })
+})
+
+test('retell lets the learner retry round 3 alongside partial metrics', async ({ page }) => {
+  const measured = ['今日', '昨日', '明日'].map(w => [{ w, start: 0, end: 1 }])
+  const transcripts = [measured[0], measured[1], [], null, measured[2], measured[2]]
+  await page.route('**/api/asr', route => {
+    const words = transcripts.shift()
+    return route.fulfill(words ? { json: { words } } : { status: 503 })
+  })
+  await openRetell(page)
+  const stop = page.getByRole('button', { name: 'ここで止める' })
+  const retry = page.getByRole('button', { name: 'Retry round 3' })
+  const start = page.getByRole('button', { name: /ラウンド 3/ })
+  const result = page.locator('.fluency-stage .metric-line')
+  const metrics = '**/api/attempts/*/metrics'
+  const partial = page.waitForRequest(metrics)
+  for (const round of [1, 2, 3]) {
+    await page.getByRole('button', { name: `ラウンド ${round} を始める` }).click()
+    await stop.click()
+  }
+  expect((await partial).postDataJSON().segments).toEqual(measured.slice(0, 2))
+  await expect(result).toBeVisible()
+  await expect(retry).toBeVisible()
+
+  await retry.click()
+  await expect(stop).toBeVisible()
+  await page.getByRole('button', { name: /入力/ }).click()
+  await page.getByRole('button', { name: /流暢さ/ }).click()
+  await expect(result).toBeHidden()
+  await start.click()
+  await stop.click()
+  await expect(result).toBeVisible()
+  await page.route(metrics, route => route.fulfill({ status: 503 }), { times: 1 })
+  await retry.click()
+  await stop.click()
+  await expect(page.getByText(/録音または送信に失敗しました/)).toBeVisible()
+  await expect(result).toBeHidden()
+
+  const complete = page.waitForRequest(metrics)
+  await start.click()
+  await stop.click()
+  expect((await complete).postDataJSON().segments).toEqual(measured)
+  await expect(result).toBeVisible()
+  await expect(retry).toBeHidden()
+})
+
+test('retell metrics count only the latest measured attempt for each round', async ({ page }) => {
+  const measured = ['今日', '昨日', '明日', '来週'].map(w => [{ w, start: 0, end: 1 }])
+  let attempt = 0
+  await page.route('**/api/asr', route => route.fulfill({ json: { words: measured[attempt++] } }))
+  await page.route('**/api/asr', route => route.fulfill({ status: 503 }), { times: 1 })
+  await page.route('**/api/attempts/*/metrics', route => route.fulfill({ status: 503 }), { times: 1 })
+  await openRetell(page)
+  async function record(name) {
+    await page.getByRole('button', { name }).click()
+    await page.getByRole('button', { name: 'ここで止める' }).click()
+  }
+  await record(/ラウンド 1/)
+  await record('Retry round 1')
+  await record(/ラウンド 2/)
+  await record(/ラウンド 3/)
+  await expect(page.locator('.fluency-stage .error')).toBeVisible()
+  const metrics = page.waitForRequest('**/api/attempts/*/metrics')
+  await record(/ラウンド 3/)
+  expect((await metrics).postDataJSON().segments).toEqual([measured[0], measured[1], measured[3]])
+  await expect(page.locator('.fluency-stage .metric-line')).toBeVisible()
 })
 
 test('conversation blocks overlapping transcription and releases the microphone on navigation', async ({ page }) => {

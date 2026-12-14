@@ -28,20 +28,24 @@
   let goal = $state('')
   let held = false, destroyed = false
   let asrController: AbortController | null = null
+  let selectedTask: number | null = null
   async function load() {
     loadFailed = false
-    if (preselect) {
-      return begin(preselect.task_id, targets.map(t => t.expression), targetIds)
-    }
+    const id = preselect?.task_id ?? selectedTask
+    if (id !== null) return begin(id)
     try {
       tasks = await getConversationTasks()
     } catch (e) {
       loadFailed = true
     }
   }
-  async function begin(id: number, target_items: string[] = [], target_ids: number[] = []) {
+  async function begin(id: number) {
+    if (busy || convo) return
+    selectedTask = id
+    loadFailed = false
+    busy = true
     try {
-      const started = await startConversation(id, target_items, target_ids)
+      const started = await startConversation(id, targets.map(t => t.expression), targetIds)
       convo = started
       goal = started.goal ?? ''
       hasReply = false
@@ -55,7 +59,7 @@
       feedback = null
     } catch (e) {
       loadFailed = true
-    }
+    } finally { busy = false }
   }
   async function send() {
     if (busy || endFailed || !convo || !draft.trim()) return
@@ -266,7 +270,7 @@
     {#if !embedded && !done}
       <div class="task-list">
         {#each tasks as t}
-          <button onclick={() => begin(t.id)}><JapaneseText text={t.title} center /> · {t.register}</button>
+          <button disabled={busy} onclick={() => begin(t.id)}><JapaneseText text={t.title} center /> · {t.register}</button>
         {/each}
       </div>
     {/if}

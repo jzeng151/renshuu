@@ -50,6 +50,22 @@ test('a store lesson carries the same words from study to listening, speaking an
   }
 })
 
+test('retry in standalone conversation starts the same scenario without a new task list', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Conversation', exact: true }).click()
+  const scenario = page.getByRole('button', { name: /道を聞く/ })
+  await expect(scenario).toBeVisible()
+  await page.route('**/api/conversation/tasks', route => route.abort())
+  await page.route('**/api/conversation/start', route => route.abort(), { times: 1 })
+  const start = page.waitForRequest('**/api/conversation/start')
+  await scenario.click()
+  const selected = (await start).postDataJSON()
+  const retry = page.waitForRequest(/\/api\/conversation\/(tasks|start)$/)
+  await page.getByRole('button', { name: '再試行' }).click()
+  expect((await retry).postDataJSON()).toEqual(selected)
+  await expect(page.getByPlaceholder('返事を書く')).toBeVisible()
+})
+
 test('retry starts the selected conversation even when the task list goes offline', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Session', exact: true }).click()
