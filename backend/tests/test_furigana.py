@@ -34,13 +34,14 @@ def test_known_kanji_renders_bare(conn):
 
 
 def test_partially_known_word_still_gets_ruby(conn):
-    _teach(conn, "学")  # 校 unknown -> ruby over the whole word (spec section 4)
+    _teach(conn, "学")
     tokens = annotate("学校", known_kanji_set(conn))
     assert tokens[0]["ruby"] == "がっこう"
 
 
 def test_kana_only_token_never_ruby(conn):
     tokens = annotate("これはペンです", known_kanji_set(conn))
+    assert "".join(t["surface"] for t in tokens) == "これはペンです"
     assert all(t["ruby"] is None for t in tokens)
 
 
@@ -51,9 +52,7 @@ def test_all_and_off_modes_override_known_state(conn):
     assert annotate("学校", known_kanji_set(conn), "off")[0]["ruby"] is None
 
 
-def test_pitch_accent_from_atype():
-    # Values come from unidic-lite aType; assert type and plausibility, not
-    # dictionary trivia.
-    a = pitch_accent("箸")
-    assert a is None or isinstance(a, int)
-    assert pitch_accent("これはペンです") is None  # multi-token -> no accent
+def test_pitch_accent_distinguishes_flat_from_unknown():
+    assert pitch_accent("学校", "がっこう") == 0
+    assert pitch_accent("箸", "はし") == 1
+    assert pitch_accent("これはペンです") is None

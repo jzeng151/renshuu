@@ -1,9 +1,8 @@
 import re
-from app.engine.morphology import reading_tokens
+from itertools import pairwise
 
-# Hepburn consonants (shi/chi/tsu/fu/ji), but long vowels stay written out as
-# spelled (きょう -> kyou, not kyō): the source is UniDic's `kana` field, which
-# preserves spelling, and a macron-free form is easier to type back.
+from app.engine.morphology import katakana_to_hiragana, reading_tokens
+
 _TABLE = {
     "きゃ": "kya", "きゅ": "kyu", "きょ": "kyo",
     "ぎゃ": "gya", "ぎゅ": "gyu", "ぎょ": "gyo",
@@ -17,7 +16,6 @@ _TABLE = {
     "ぴゃ": "pya", "ぴゅ": "pyu", "ぴょ": "pyo",
     "みゃ": "mya", "みゅ": "myu", "みょ": "myo",
     "りゃ": "rya", "りゅ": "ryu", "りょ": "ryo",
-    # loanword-only combinations
     "ふぁ": "fa", "ふぃ": "fi", "ふぇ": "fe", "ふぉ": "fo", "ふゅ": "fyu",
     "てぃ": "ti", "てゅ": "tyu", "でぃ": "di", "でゅ": "dyu",
     "とぅ": "tu", "どぅ": "du",
@@ -46,24 +44,16 @@ _TABLE = {
 _PUNCT = {"。": ".", "、": ",", "！": "!", "？": "?", "・": "/", "〜": "~",
           "「": '"', "」": '"', "　": " "}
 
-# Japanese runs get romanized; anything else (latin glosses, digits, ASCII
-# punctuation) is passed through, so "て形 (sequencing)" keeps its English.
 _JA_RUN = re.compile(r"[ぁ-ゖァ-ヺー々〆〇一-鿿" + "".join(_PUNCT) + r"]+")
 
 _VOWELS = set("aiueo")
 _SMALL = set("ゃゅょぁぃぅぇぉゎ")
 
-# A 助動詞 is written as its own word after anything but a conjugating stem
-# (学生 でした, but 行きました); 接尾辞 and 接続助詞 always bind leftward.
 _STEM_POS1 = {"動詞", "形容詞", "助動詞"}
 
 
-def _kata_to_hira(s):
-    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in s)
-
-
 def kana_to_romaji(kana):
-    return _romaji(_kata_to_hira(kana), set())
+    return _romaji(katakana_to_hiragana(kana), set())
 
 
 def _romaji(s, breaks):
@@ -97,7 +87,6 @@ def _romaji(s, breaks):
 
 
 def _peek(s, i):
-    # romaji for the syllable starting at i, used to resolve っ and ん
     if i >= len(s):
         return ""
     return _TABLE.get(s[i:i + 2]) or _TABLE.get(s[i], "")
@@ -118,18 +107,13 @@ def romanize(text, readings=None):
 
 
 def _romanize_ja(text, readings):
-    # Word boundaries come from morphology, but the romaji is produced from the
-    # joined reading: UniDic splits ません into ませ+ん and やって into やっ+て, and
-    # romanizing those pieces separately would strip the sokuon and orphan the n.
     parts, prev_pos1, attach_next = [], None, False
     for t in reading_tokens(text, readings):
-        # kana is empty for latin, digits and punctuation; the surface is
-        # already readable there, so fall back to it.
-        kana = _kata_to_hira(t["kana"] or t["surface"])
+        kana = katakana_to_hiragana(t["kana"] or t["surface"])
         if not kana:
             continue
         if t["pos1"] == "助詞" and t["surface"] in ("は", "へ"):
-            kana = {"は": "わ", "へ": "え"}[t["surface"]]  # spelled ha/he, said wa/e
+            kana = {"は": "わ", "へ": "え"}[t["surface"]]
         attaches = (attach_next or t["pos1"] in ("接尾辞", "補助記号")
                     or t["pos2"] == "接続助詞"
                     or (t["pos1"] == "助動詞" and prev_pos1 in _STEM_POS1))
@@ -137,15 +121,13 @@ def _romanize_ja(text, readings):
             parts[-1] += kana
         else:
             parts.append(kana)
-        # 〜 marks a slot in a grammar pattern and binds to what follows it
         prev_pos1 = t["pos1"]
         attach_next = t["pos1"] == "接頭辞" or t["surface"] == "〜"
 
-    joined, breaks, at = "", set(), 0
-    for p in parts:
-        # never break a sokuon off its consonant or a syllabic n off its word
-        if at and not (p[0] in "んー" or p[0] in _SMALL or joined[-1] == "っ"):
-            breaks.add(at)
-        joined += p
-        at += len(p)
-    return _romaji(joined, breaks)
+    breaks = set()
+    offset = 0
+    for previous, current in pairwise(parts):
+        offset += len(previous)
+        if current[0] not in "んー" and current[0] not in _SMALL and not previous.endswith("っ"):
+            breaks.add(offset)
+    return _romaji("".join(parts), breaks)

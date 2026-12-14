@@ -1,9 +1,12 @@
 import json
 import random
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
+
 from fsrs import Card, State
+
 from app.engine.fsrs_scheduler import save_card
+from app.engine.morphology import analyze, katakana_to_hiragana
 
 PSEUDOWORDS = ["へまくり", "ずいばんこ", "こておち", "ちゃむける", "りんそだつ",
                "みぞくれ", "はんてま", "ぐらしき", "のびさく", "たれぼしい",
@@ -12,11 +15,12 @@ BASE_PER_LEVEL = 12
 MAX_PER_LEVEL = 60
 PSEUDO_COUNT = 10
 MAX_PSEUDO_CLAIMS = 2
-# These bands control reserve sampling only, never which cards we seed.
 HIGH_RATIO = 0.85
 LOW_RATIO = 0.15
 SEED_STABILITY_DAYS = 30.0
 KANA = re.compile(r"[ぁ-ゖァ-ヺー]+")
+JAPANESE = re.compile(r"([ぁ-ゖァ-ヺー々一-鿿]+)(?:\s*\(([ぁ-ゖァ-ヺー]+)\))?")
+KANJI = re.compile(r"[一-鿿々]")
 
 
 def _eligible_rows(conn, level):
@@ -29,46 +33,46 @@ def _eligible_rows(conn, level):
     return [r for r in rows if KANA.fullmatch(r["reading"])]
 
 
-def _choices(correct, meanings, rng):
-    distractors = list(dict.fromkeys(m for m in meanings if m != correct))
-    picked = rng.sample(distractors, min(3, len(distractors)))
+def _choices(meanings, correct_index, rng):
+    available = len(meanings) - 1
+    indices = rng.sample(range(available), min(3, available))
+    picked = [meanings[i if i < correct_index else i + 1] for i in indices]
     while len(picked) < 3:
         picked.append("None of these")
+    correct = meanings[correct_index]
     choices = picked + [correct]
     rng.shuffle(choices)
     return choices, choices.index(correct)
 
 
-def _pseudo_choices(meanings, rng):
-    pool = list(dict.fromkeys(meanings))
-    pool.extend(f"No matching meaning {n}" for n in range(1, 5 - len(pool)))
-    return rng.sample(pool, 4)
-
-
 def start_session(conn, per_level=MAX_PER_LEVEL, seed=None):
     rng = random.Random(seed)
     per_level = min(per_level, MAX_PER_LEVEL)
-    rows_by_level = {level: _eligible_rows(conn, level) for level in (5, 4, 3, 2, 1)}
-    meanings = [r["meaning"] for rows in rows_by_level.values() for r in rows]
     items = []
-    for level, rows in rows_by_level.items():
-        level_meanings = [r["meaning"] for r in rows]
+    all_meanings = {}
+    for level in (5, 4, 3, 2, 1):
+        rows = _eligible_rows(conn, level)
+        meanings = list(dict.fromkeys(row["meaning"] for row in rows))
+        indices = {meaning: i for i, meaning in enumerate(meanings)}
+        all_meanings.update(indices)
         for position, row in enumerate(rng.sample(rows, min(per_level, len(rows)))):
-            choices, correct_choice = _choices(row["meaning"], level_meanings, rng)
+            choices, correct_choice = _choices(meanings, indices[row["meaning"]], rng)
             items.append({"vocab_id": row["id"], "reading": row["reading"],
                           "level": level, "pseudo": False, "answer": None,
                           "claimed": None, "choices": choices,
                           "correct_choice": correct_choice,
                           "phase": "base" if position < min(BASE_PER_LEVEL, per_level) else "reserve"})
+    pool = list(all_meanings)
+    pool.extend(f"No matching meaning {n}" for n in range(1, 5 - len(pool)))
     for word in rng.sample(PSEUDOWORDS, min(PSEUDO_COUNT, len(PSEUDOWORDS))):
         items.append({"vocab_id": None, "reading": word, "level": None,
                       "pseudo": True, "answer": None, "claimed": None,
-                      "choices": _pseudo_choices(meanings, rng),
+                      "choices": rng.sample(pool, 4),
                       "correct_choice": None, "phase": "base"})
     rng.shuffle(items)
     cur = conn.execute(
         "INSERT INTO placement_sessions(created_at,status,payload_json) VALUES (?,?,?)",
-        (datetime.now(timezone.utc).isoformat(), "open", json.dumps(items, ensure_ascii=False)))
+        (datetime.now(UTC).isoformat(), "open", json.dumps(items, ensure_ascii=False)))
     conn.commit()
     return cur.lastrowid, items
 
@@ -111,7 +115,6 @@ def _band(score):
 
 
 def _next_index(items):
-    # Keep indices stable when resuming a sample drawn before kana validation.
     for index, item in enumerate(items):
         if item["phase"] == "base" and item["answer"] is None and KANA.fullmatch(item["reading"]):
             return index
@@ -127,6 +130,22 @@ def _next_index(items):
     return None
 
 
+def _spoken_choice(meaning):
+    if not KANJI.search(meaning):
+        return meaning
+
+    def reading(match):
+        word, supplied = match.groups()
+        if not KANJI.search(word):
+            return match.group()
+        if supplied:
+            return supplied
+        return ''.join(katakana_to_hiragana(t['kana']) if KANJI.search(t['surface']) else t['surface']
+                       for t in analyze(word))
+
+    return JAPANESE.sub(reading, meaning)
+
+
 def session_state(items):
     index = _next_index(items)
     answered = sum(it["answer"] is not None for it in items)
@@ -134,7 +153,8 @@ def session_state(items):
         return {"done": True, "answered": answered, "max_items": len(items)}
     item = items[index]
     return {"done": False, "answered": answered, "max_items": len(items),
-            "item": {"index": index, "reading": item["reading"], "choices": item["choices"]}}
+            "item": {"index": index, "reading": item["reading"],
+                     "choices": [_spoken_choice(choice) for choice in item["choices"]]}}
 
 
 def answer(conn, sid, index, known, choice=None):
@@ -165,7 +185,7 @@ def _seeded_card(now, card_id):
 
 
 def finish_session(conn, sid, now=None):
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     row, items = _load(conn, sid)
     if row["status"] != "open":
         return {"status": row["status"], "per_level": {}, "pseudo_claims": 0}
@@ -190,7 +210,6 @@ def finish_session(conn, sid, now=None):
                             "tested_count": len(answered),
                             "claimed": verified}
         for vid in verified:
-            # Retakes must preserve even learning or lapsed cards outside the known set.
             if conn.execute("SELECT 1 FROM knowledge_state WHERE item_type='vocab'"
                             " AND item_id=? AND direction='recognition'", (str(vid),)).fetchone():
                 continue

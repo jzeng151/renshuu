@@ -27,7 +27,6 @@ def test_sokuon_doubles_the_next_consonant():
 def test_syllabic_n():
     assert kana_to_romaji("にほん") == "nihon"
     assert kana_to_romaji("しんぶん") == "shinbun"
-    # apostrophe keeps ん + vowel apart from the na-row
     assert kana_to_romaji("きんえん") == "kin'en"
     assert kana_to_romaji("ほんや") == "hon'ya"
 
@@ -49,7 +48,6 @@ def test_romanize_reads_kanji_via_morphology():
 
 
 def test_romanize_keeps_morphemes_of_one_word_together():
-    # UniDic splits these; romanizing the pieces would give "sumi mase n"
     assert romanize("すみません") == "sumimasen"
     assert romanize("やってみて") == "yatte mite"
 
@@ -63,7 +61,6 @@ def test_romanize_converts_japanese_punctuation():
 
 
 def test_romanize_passes_english_through_untouched():
-    # grammar patterns mix Japanese with an English gloss
     assert romanize("て形 (requests, sequencing, 〜ている)") == "tekei (requests, sequencing, ~te iru)"
     assert romanize("先にPlacementをやってみて。") == "saki ni Placement wo yatte mite."
 

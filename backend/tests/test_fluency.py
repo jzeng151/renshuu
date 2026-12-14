@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
-from app.engine.fluency import compute_metrics, aggregate_metrics, PAUSE_MS
+
+from app.engine.fluency import aggregate_metrics, compute_metrics
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -21,14 +22,18 @@ def test_empty_input():
     assert m["speaking_time_s"] == 0 and m["morae_per_min"] == 0
 
 
-def test_pause_threshold_constant():
-    assert PAUSE_MS == 250
+def test_only_gaps_longer_than_a_quarter_second_count_as_pauses():
+    words = [{"w": "映画", "start": 0, "end": 0.25},
+             {"w": "を", "start": 0.5, "end": 0.6},
+             {"w": "見た", "start": 0.9, "end": 1}]
+    metrics = compute_metrics(words)
+    assert metrics["mean_pause_ms"] == 300
+    assert metrics["mid_clause_pauses_per_min"] == 60
 
 
 def test_digit_tokens_contribute_zero_morae():
-    m = compute_metrics([{"w": "30", "start": 0.0, "end": 0.5},
-                         {"w": "分", "start": 0.6, "end": 0.9}])
-    assert m["morae_per_min"] > 0  # 分 counts; digit tokens contribute 0 morae
+    assert compute_metrics([{"w": "30", "start": 0, "end": 1}])["morae_per_min"] == 0
+    assert compute_metrics([{"w": "30分", "start": 0, "end": 1}])["morae_per_min"] == 120
 
 
 def test_aggregate_across_segments_sums_time_and_morae():

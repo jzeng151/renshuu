@@ -21,7 +21,7 @@ def client(tmp_path, monkeypatch):
 def test_vocab_detail_has_furigana_and_meaning(client):
     d = client.get("/api/items/vocab/1").json()
     assert d["meaning"] == "school"
-    assert d["furigana"][0]["ruby"] == "がっこう"  # no kanji known yet
+    assert d["furigana"][0]["ruby"] == "がっこう"
 
 
 def test_item_and_reading_aids_agree_with_the_selected_homograph(client):

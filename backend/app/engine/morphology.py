@@ -1,8 +1,5 @@
 import fugashi
 
-# Lazily initialized, unlocked singleton: morphology is only ever called from
-# the asyncio event-loop thread. Do not call these functions from
-# run_in_threadpool without adding a lock here first.
 _tagger = None
 
 CONTENT_POS1 = {"名詞", "動詞", "形容詞", "副詞", "形状詞"}
@@ -27,15 +24,12 @@ def analyze(text):
             "pos1": f.pos1,
             "pos2": f.pos2,
             "reading": f.pron or f.kana or "",
-            # pron writes long vowels as ー (ガッコー), which is what mora
-            # counting wants but wrong for ruby; kana keeps the spelling.
             "kana": f.kana or f.pron or "",
         })
     return tokens
 
 
 def reading_tokens(text, readings=None):
-    """Use selected vocabulary only at token boundaries, never inside another word."""
     tokens = analyze(text)
     if not readings:
         return tokens
@@ -45,7 +39,6 @@ def reading_tokens(text, readings=None):
         token = tokens[i]
         end = i + 1
         surface = token["surface"]
-        # UniDic may split a compound (レジ + 袋) and miss its voiced reading.
         for j in range(i, len(tokens)):
             if j > i:
                 surface += tokens[j]["surface"]
@@ -59,12 +52,12 @@ def reading_tokens(text, readings=None):
     return result
 
 
+def katakana_to_hiragana(s):
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in s)
+
+
 def is_content(token):
-    if token["pos1"] not in CONTENT_POS1:
-        return False
-    if token["pos2"] == "固有名詞":
-        return False
-    return True
+    return token["pos1"] in CONTENT_POS1 and token["pos2"] != "固有名詞"
 
 
 def content_lemmas(text):
@@ -72,15 +65,13 @@ def content_lemmas(text):
 
 
 def pitch_accent(text, reading=None):
-    # UniDic aType: accent nucleus mora (0 = heiban). Only meaningful for a
-    # single lexical unit; multi-token input returns None. '*' or '' = unknown.
     words = _get_tagger()(text)
     if len(words) != 1:
         return None
     if reading:
         katakana = ''.join(chr(ord(c) + 0x60) if 'ぁ' <= c <= 'ゖ' else c for c in reading)
         if words[0].feature.kana != katakana:
-            return None  # The accent belongs to a different reading of this spelling.
+            return None
     a = words[0].feature.aType
     if not a or a == "*":
         return None
