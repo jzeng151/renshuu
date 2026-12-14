@@ -204,7 +204,7 @@ cd ..
 bun run e2e
 ```
 
-Browser tests use their own temporary database and ports 8711/5199. Automated
+Each browser test gets a fresh in-memory database. The test servers use ports 8711/5199. Automated
 tests use controlled speech responses; they do not prove model quality or GPU
 inference. For a complete speech check, run the app, allow microphone access,
 complete placement if needed, and send a short Japanese turn in Conversation.
