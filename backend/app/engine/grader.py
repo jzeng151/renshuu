@@ -65,20 +65,29 @@ async def grade_attempt(conn, attempt_id, llm):
         raise LLMUnavailable("Invalid corrections")
     for error in errors:
         if (not isinstance(error, dict) or not isinstance(error.get("type"), str)
-                or error["type"] not in VALID_TYPES or not isinstance(error.get("note"), str)
-                or not all(isinstance(error.get(k), str) and error[k].strip()
-                           for k in ("learner_form", "corrected_form"))):
+                or error["type"] not in VALID_TYPES):
             raise LLMUnavailable("Invalid correction")
+        for key in ("learner_form", "corrected_form", "note"):
+            text = error.get(key)
+            if not isinstance(text, str) or not text.strip():
+                raise LLMUnavailable("Invalid correction")
+            # JSON escapes can decode to lone surrogates that SQLite cannot store.
+            try:
+                text.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise LLMUnavailable("Invalid correction text") from exc
     errors.sort(key=lambda e: e["type"] != "lexical")
 
     stored = []
-    for e in errors:
-        cur = conn.execute(
-            "INSERT INTO error_records(attempt_id, error_type, learner_form,"
-            " corrected_form, note) VALUES (?,?,?,?,?)",
-            (attempt_id, e["type"], e["learner_form"], e["corrected_form"], e.get("note")))
-        stored.append({**e, "id": cur.lastrowid, "vocab_item_id": None})
-    conn.commit()
+    with conn:
+        for e in errors:
+            cur = conn.execute(
+                "INSERT INTO error_records(attempt_id, error_type, learner_form,"
+                " corrected_form, note) VALUES (?,?,?,?,?)",
+                (attempt_id, e["type"], e["learner_form"], e["corrected_form"], e["note"]))
+            stored.append({"id": cur.lastrowid, "vocab_item_id": None, "type": e["type"],
+                           "learner_form": e["learner_form"], "corrected_form": e["corrected_form"],
+                           "note": e["note"]})
     return {"errors": stored, "register_ok": raw["register_ok"]}
 
 

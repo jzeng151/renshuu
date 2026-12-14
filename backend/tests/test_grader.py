@@ -9,6 +9,7 @@ from app.db import connect, init_db
 from app.engine.fsrs_scheduler import due_items, review_item
 from app.engine.grader import GRADER_SCHEMA, VALID_TYPES, accept_error, grade_attempt
 from app.engine.scenarios import seed_scenarios
+from app.engine.settings import set_setting
 from app.speech.llm import LLMClient, LLMUnavailable
 
 GRADE_JSON = json.dumps({
@@ -84,6 +85,51 @@ async def test_malformed_grades_are_not_clean_grades_or_partial_writes(tmp_path,
     with pytest.raises(LLMUnavailable):
         await grade_attempt(conn, attempt_id=1, llm=llm_json(json.dumps(payload)))
     assert conn.execute('SELECT COUNT(*) FROM error_records').fetchone()[0] == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('field,value', [
+    ('learner_form', '\ud800'), ('corrected_form', '\udfff'), ('note', '\ud800'), ('note', '　 '),
+])
+async def test_invalid_second_correction_cannot_leak_into_a_later_save(tmp_path, field, value):
+    conn = make_conn(tmp_path)
+    grade = json.loads(GRADE_JSON)
+    grade['errors'][1][field] = value
+    with pytest.raises(LLMUnavailable):
+        await grade_attempt(conn, 1, llm_json(json.dumps(grade)))
+    set_setting(conn, 'tts_speed', 0.75)
+    conn.close()
+    reopened = connect(tmp_path / 't.db')
+    try:
+        assert reopened.execute('SELECT COUNT(*) FROM error_records').fetchone()[0] == 0
+    finally:
+        reopened.close()
+
+
+@pytest.mark.anyio
+async def test_model_cannot_set_client_state_on_a_correction(tmp_path):
+    conn = make_conn(tmp_path)
+    grade = json.loads(GRADE_JSON)
+    grade['errors'][0].update(accepted=True, revealed=True, id=999)
+    result = await grade_attempt(conn, 1, llm_json(json.dumps(grade)))
+    first = result['errors'][0]
+    assert 'accepted' not in first and 'revealed' not in first
+    assert first['id'] == conn.execute('SELECT id FROM error_records ORDER BY id').fetchone()[0]
+    assert due_items(conn) == []
+    conn.close()
+
+
+@pytest.mark.anyio
+async def test_failed_second_insert_rolls_back_the_batch(tmp_path):
+    conn = make_conn(tmp_path)
+    conn.execute("""CREATE TEMP TRIGGER reject_register BEFORE INSERT ON error_records
+                    WHEN NEW.error_type='register'
+                    BEGIN SELECT RAISE(ABORT, 'insert failed'); END""")
+    with pytest.raises(sqlite3.IntegrityError, match='insert failed'):
+        await grade_attempt(conn, 1, llm_json(GRADE_JSON))
+    set_setting(conn, 'tts_speed', 0.75)
+    assert conn.execute('SELECT COUNT(*) FROM error_records').fetchone()[0] == 0
+    conn.close()
 
 
 @pytest.mark.anyio

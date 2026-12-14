@@ -23,12 +23,17 @@ class LLMClient:
         try:
             r = await self._http.post("/api/chat", json=payload)
             r.raise_for_status()
-            content = r.json()["message"]["content"]
+            reply = r.json()
+            if (not isinstance(reply, dict) or reply.get("error") is not None
+                    or reply.get("done", True) is not True
+                    or reply.get("done_reason", "stop") != "stop"):
+                raise LLMUnavailable("Incomplete model reply")
+            content = reply["message"]["content"]
             if not isinstance(content, str):
                 raise LLMUnavailable("Model reply was not text")
             return content
         except (httpx.TransportError, httpx.HTTPStatusError,
-                json.JSONDecodeError, KeyError, TypeError) as e:
+                ValueError, RecursionError, KeyError, TypeError) as e:
             raise LLMUnavailable(str(e)) from e
 
     async def chat(self, messages, temperature=0.7):
@@ -43,7 +48,7 @@ class LLMClient:
             "options": {"temperature": 0}})
         try:
             return json.loads(content)
-        except json.JSONDecodeError as e:
+        except (ValueError, RecursionError) as e:
             raise LLMUnavailable(f"model returned invalid json: {e}")
 
     async def aclose(self):
